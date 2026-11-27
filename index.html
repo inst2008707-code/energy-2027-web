@@ -4,20 +4,21 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>منصة هندسة الطاقة والنظم الكهربية</title>
+  <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
   <link rel="stylesheet" href="styles.css">
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#0f172a">
+  <meta name="theme-color" content="#0b1326">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="هندسة الطاقة">
+  <meta name="apple-mobile-web-app-title" content="منصة هندسة الطاقة والنظم الكهربية">
   <link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
-  <!-- مؤشر التحميل العام -->
+  <!-- مؤشر التحميل العام (يظهر فقط عند أول دخول بدون كاش أو عند عمليات الحفظ) -->
   <div id="globalLoader" class="loader-overlay hidden">
     <div class="loader-box">
       <div class="spinner"></div>
@@ -35,12 +36,12 @@
     <div class="auth-glow"></div>
     <div class="auth-card">
       <div class="auth-header">
-        <div class="brand-badge">
-          <i class="fa-solid fa-bolt"></i>
+        <div class="brand-logo-wrap">
+          <img src="logo.png" alt="شعار برنامج هندسة الطاقة والنظم الكهربية" class="brand-logo-img">
         </div>
-        <span class="auth-subtitle-tag">البوابة الأكاديمية الإلكترونية</span>
+        <span class="auth-subtitle-tag">كلية الهندسة — جامعة طنطا</span>
         <h1>منصة هندسة الطاقة والنظم الكهربية</h1>
-        <p>تنظيم المحاضرات، الجداول، الامتحانات، والمكتبة الدراسية باحترافية</p>
+        <p>الجداول، المحاضرات، البلاي ليست، البرامج الهندسية، والتنبيهات الذكية</p>
       </div>
 
       <div class="auth-tabs">
@@ -115,7 +116,7 @@
     <!-- القائمة الجانبية للكمبيوتر -->
     <aside class="sidebar">
       <div class="sidebar-brand">
-        <div class="sidebar-logo"><i class="fa-solid fa-bolt"></i></div>
+        <img src="logo.png" alt="شعار المنصة" class="sidebar-logo-img">
         <div class="sidebar-brand-text">
           <strong>هندسة الطاقة</strong>
           <small>والنظم الكهربية</small>
@@ -136,6 +137,10 @@
           <i class="fa-solid fa-layer-group"></i>
           <span>المواد والمكتبة</span>
         </button>
+        <button class="nav-item" data-page="hub" onclick="navigateTo('hub')">
+          <i class="fa-solid fa-microchip"></i>
+          <span>البرامج والمصادر الخارجية</span>
+        </button>
 
         <span class="nav-group-label admin-only hidden" style="margin-top:12px;">الإدارة</span>
         <button class="nav-item admin-only hidden" data-page="admin" onclick="navigateTo('admin')">
@@ -147,8 +152,8 @@
 
       <div class="sidebar-footer">
         <div class="sidebar-status-box">
-          <span class="status-dot"></span>
-          <span>متصل بقاعدة البيانات السحابية</span>
+          <span class="status-dot" id="syncStatusDot"></span>
+          <span id="syncStatusText">البيانات محدثة</span>
         </div>
       </div>
     </aside>
@@ -159,7 +164,7 @@
       <header class="topbar">
         <div class="topbar-right">
           <div class="mobile-brand-mini">
-            <span class="mini-bolt"><i class="fa-solid fa-bolt"></i></span>
+            <img src="logo.png" alt="الشعار" class="topbar-logo-img">
           </div>
           <div class="topbar-title-group">
             <span class="topbar-platform-name">منصة هندسة الطاقة والنظم الكهربية</span>
@@ -168,14 +173,14 @@
         </div>
 
         <div class="topbar-left">
-          <button class="icon-btn" title="تحديث البيانات" onclick="refreshData()">
+          <button class="icon-btn" id="refreshBtn" title="تحديث البيانات" onclick="refreshData(true)">
             <i class="fa-solid fa-arrows-rotate"></i>
           </button>
           <button class="icon-btn" id="themeToggleBtn" title="تبديل المظهر" onclick="toggleTheme()">
             <i class="fa-solid fa-moon"></i>
           </button>
 
-          <!-- شريحة المستخدم الظاهرة دائماً بالأعلى مع القائمة المنسدلة -->
+          <!-- شريحة المستخدم الظاهرة دائماً بالأعلى -->
           <div class="user-menu-wrapper" id="userMenuWrapper">
             <button class="user-pill-btn" id="userMenuTrigger" onclick="toggleUserDropdown(event)">
               <div class="user-avatar" id="topbarAvatar">م</div>
@@ -241,6 +246,9 @@
             </div>
           </div>
 
+          <!-- تنبيه متابعة التقارير القريبة (انت عملت التقرير ده ولا لسه؟) -->
+          <div id="reportCheckinCard" class="report-checkin-card hidden"></div>
+
           <!-- بطاقات الإحصائيات -->
           <div class="stats-grid">
             <div class="stat-card">
@@ -264,6 +272,13 @@
                 <strong class="stat-value" id="statOverallProgress">0%</strong>
               </div>
             </div>
+            <div class="stat-card" style="cursor:pointer;" onclick="navigateTo('hub')">
+              <div class="stat-icon purple"><i class="fa-solid fa-microchip"></i></div>
+              <div class="stat-body">
+                <span class="stat-label">برامج ومصادر خارجية</span>
+                <strong class="stat-value" id="statHubCount">0</strong>
+              </div>
+            </div>
           </div>
 
           <!-- جدول أهم المواعيد والامتحانات القادمة -->
@@ -273,7 +288,7 @@
                 <span class="panel-icon"><i class="fa-solid fa-table-list"></i></span>
                 <div>
                   <h3>جدول أهم المواعيد والامتحانات القادمة</h3>
-                  <small>مرتبة زمنياً من الأقرب للأبعد مع الجزء المقرر لكل حدث</small>
+                  <small>يمكنك ضبط منبه للهاتف أو تحديد حالة إنجاز التقرير مباشرة من الجدول</small>
                 </div>
               </div>
               <button class="btn btn-outline btn-sm" onclick="navigateTo('schedule')">
@@ -282,6 +297,20 @@
               </button>
             </div>
             <div id="homeUpcomingList"></div>
+          </div>
+
+          <!-- آخر الإشعارات والإضافات على المنصة -->
+          <div class="panel-card" style="margin-top:20px;">
+            <div class="panel-header">
+              <div class="panel-title">
+                <span class="panel-icon amber-bg"><i class="fa-solid fa-bell"></i></span>
+                <div>
+                  <h3>آخر التحديثات والإشعارات</h3>
+                  <small>أي إضافة جديدة تصل تلقائياً كإشعار على تطبيق الهاتف</small>
+                </div>
+              </div>
+            </div>
+            <div id="homeNotificationsList" class="notif-feed"></div>
           </div>
         </section>
 
@@ -295,7 +324,7 @@
                 <span class="panel-icon"><i class="fa-solid fa-calendar-days"></i></span>
                 <div>
                   <h3>الجدول الدراسي والامتحانات</h3>
-                  <small>تصفية فورية حسب المادة أو نوع الحدث</small>
+                  <small>تصفية فورية + ضبط منبه الهاتف + متابعة التقارير</small>
                 </div>
               </div>
               <div class="filters-inline">
@@ -364,7 +393,10 @@
               <i class="fa-solid fa-file-pdf"></i> ملفات PDF
             </button>
             <button class="inner-tab" data-subtab="videos" onclick="switchSubjectTab('videos')">
-              <i class="fa-solid fa-circle-play"></i> روابط الفيديوهات
+              <i class="fa-solid fa-circle-play"></i> الفيديوهات
+            </button>
+            <button class="inner-tab" data-subtab="resources" onclick="switchSubjectTab('resources')">
+              <i class="fa-brands fa-youtube"></i> بلاي ليست وروابط خارجية
             </button>
             <button class="inner-tab" data-subtab="events" onclick="switchSubjectTab('events')">
               <i class="fa-solid fa-table-list"></i> جدول مواعيد المادة
@@ -373,11 +405,33 @@
 
           <div id="subtab-pdfs" class="subtab-panel"></div>
           <div id="subtab-videos" class="subtab-panel hidden"></div>
+          <div id="subtab-resources" class="subtab-panel hidden"></div>
           <div id="subtab-events" class="subtab-panel hidden"></div>
         </section>
 
         <!-- ================================================ -->
-        <!-- 4. لوحة تحكم الأدمن -->
+        <!-- 4. صفحة البرامج الهندسية والمصادر الخارجية -->
+        <!-- ================================================ -->
+        <section id="page-hub" class="page-section hidden">
+          <div class="inner-tabs hub-tabs">
+            <button class="inner-tab active" data-hubtab="software" onclick="switchHubTab('software')">
+              <i class="fa-solid fa-microchip"></i> البرامج الهندسية
+            </button>
+            <button class="inner-tab" data-hubtab="playlists" onclick="switchHubTab('playlists')">
+              <i class="fa-brands fa-youtube"></i> بلاي ليست وشروحات إضافية
+            </button>
+            <button class="inner-tab" data-hubtab="extpdfs" onclick="switchHubTab('extpdfs')">
+              <i class="fa-solid fa-file-export"></i> روابط خارجية لملفات PDF
+            </button>
+          </div>
+
+          <div id="hubtab-software" class="hubtab-panel"></div>
+          <div id="hubtab-playlists" class="hubtab-panel hidden"></div>
+          <div id="hubtab-extpdfs" class="hubtab-panel hidden"></div>
+        </section>
+
+        <!-- ================================================ -->
+        <!-- 5. لوحة تحكم الأدمن -->
         <!-- ================================================ -->
         <section id="page-admin" class="page-section hidden">
           <div class="inner-tabs admin-tabs">
@@ -393,8 +447,14 @@
             <button class="inner-tab" data-admintab="videos" onclick="switchAdminTab('videos')">
               <i class="fa-solid fa-video"></i> الفيديوهات
             </button>
+            <button class="inner-tab" data-admintab="resources" onclick="switchAdminTab('resources')">
+              <i class="fa-solid fa-link"></i> بلاي ليست وروابط PDF خارجية
+            </button>
+            <button class="inner-tab" data-admintab="software" onclick="switchAdminTab('software')">
+              <i class="fa-solid fa-microchip"></i> البرامج الهندسية
+            </button>
             <button class="inner-tab" data-admintab="users" onclick="switchAdminTab('users')">
-              <i class="fa-solid fa-users-gear"></i> المستخدمون
+              <i class="fa-solid fa-users-gear"></i> المستخدمون والإشعارات
               <span id="pendingBadgeTab" class="nav-badge hidden">0</span>
             </button>
           </div>
@@ -436,7 +496,7 @@
           <!-- إدارة المواعيد -->
           <div id="admintab-events" class="admintab-panel hidden">
             <div class="admin-card">
-              <h4 id="eventFormTitle"><i class="fa-solid fa-calendar-plus"></i> إضافة موعد / امتحان جديد</h4>
+              <h4 id="eventFormTitle"><i class="fa-solid fa-calendar-plus"></i> إضافة موعد / امتحان / تسليم تقرير</h4>
               <form id="adminEventForm" onsubmit="handleSaveEvent(event)" class="grid-form">
                 <input type="hidden" id="evtEditId">
                 <div class="form-group">
@@ -472,7 +532,7 @@
                   <textarea id="evtScope" rows="2" placeholder="مثال: المحاضرات من 1 إلى 5 + شيت 1 و 2"></textarea>
                 </div>
                 <div class="form-group full-width">
-                  <label>ملاحظات إضافية (القاعة / المدرج / تعليمات)</label>
+                  <label>ملاحظات إضافية (القاعة / المدرج / رابط التسليم)</label>
                   <input type="text" id="evtNotes" placeholder="مثال: مدرج 3 - يسمح بالآلة الحاسبة">
                 </div>
                 <div class="form-group full-width">
@@ -482,7 +542,7 @@
                   </label>
                 </div>
                 <div class="form-actions full-width">
-                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ الموعد</button>
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ الموعد وإشعار الطلاب</button>
                   <button type="button" class="btn btn-outline hidden" id="cancelEvtEditBtn" onclick="resetEventForm()">إلغاء التعديل</button>
                 </div>
               </form>
@@ -500,7 +560,7 @@
           <!-- إدارة ملفات PDF -->
           <div id="admintab-files" class="admintab-panel hidden">
             <div class="admin-card">
-              <h4><i class="fa-solid fa-cloud-arrow-up"></i> رفع ملف PDF إلى Google Drive أو ربط ملف جاهز</h4>
+              <h4><i class="fa-solid fa-cloud-arrow-up"></i> رفع ملف PDF إلى Drive أو لصق رابط PDF خارجي</h4>
               <div class="mode-switch">
                 <label class="radio-pill">
                   <input type="radio" name="fileUploadMode" value="upload" checked onchange="toggleFileUploadMode()">
@@ -508,7 +568,7 @@
                 </label>
                 <label class="radio-pill">
                   <input type="radio" name="fileUploadMode" value="link" onchange="toggleFileUploadMode()">
-                  <span><i class="fa-solid fa-link"></i> لصق رابط Google Drive (للملفات الأكبر)</span>
+                  <span><i class="fa-solid fa-link"></i> رابط خارجي لملف PDF (Drive / MediaFire / Telegram / أي رابط)</span>
                 </label>
               </div>
               <form id="adminFileForm" onsubmit="handleUploadFile(event)" class="grid-form">
@@ -525,33 +585,32 @@
                     <option value="امتحانات فاينل">امتحانات فاينل</option>
                     <option value="امتحانات ميدترم">امتحانات ميدترم</option>
                     <option value="كويزات">كويزات</option>
+                    <option value="روابط PDF خارجية">روابط PDF خارجية</option>
                   </select>
                 </div>
                 <div class="form-group full-width">
                   <label>عنوان الملف *</label>
-                  <input type="text" id="fileTitle" required placeholder="مثال: المحاضرة الثالثة">
+                  <input type="text" id="fileTitle" required placeholder="مثال: المحاضرة الثالثة أو كتاب المرجع الكامل">
                 </div>
                 <div class="form-group full-width" id="fileInputGroup">
                   <label>اختر ملف PDF من جهازك *</label>
                   <input type="file" id="filePdfInput" accept=".pdf,application/pdf">
-                  <small class="help-text">
-                    الرفع المباشر يدعم حتى <strong>25 ميجابايت</strong>. للملفات الأكبر، ارفعها على Drive واختر "لصق رابط Google Drive".
-                  </small>
+                  <small class="help-text">الرفع المباشر يدعم حتى <strong>25 ميجابايت</strong>. للملفات الأكبر اختر "رابط خارجي لملف PDF".</small>
                 </div>
                 <div class="form-group full-width hidden" id="fileLinkGroup">
-                  <label>رابط الملف على Google Drive *</label>
-                  <input type="url" id="fileDriveUrl" placeholder="https://drive.google.com/file/d/.../view">
-                  <small class="help-text">تأكد من ضبط صلاحية الرابط في Drive إلى "أي شخص لديه الرابط يمكنه العرض".</small>
+                  <label>الرابط الخارجي لملف الـ PDF *</label>
+                  <input type="url" id="fileDriveUrl" placeholder="https://drive.google.com/... أو أي رابط مباشر">
+                  <small class="help-text">يدعم روابط Google Drive وMediaFire وOneDrive وTelegram وأي رابط PDF مباشر.</small>
                 </div>
                 <div class="form-actions full-width">
-                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-upload"></i> حفظ ورفع الملف</button>
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-upload"></i> حفظ وإشعار الطلاب</button>
                 </div>
               </form>
             </div>
             <div class="table-responsive">
               <table class="data-table">
                 <thead>
-                  <tr><th>العنوان</th><th>المادة</th><th>التصنيف</th><th>تاريخ الرفع</th><th>إجراءات</th></tr>
+                  <tr><th>العنوان</th><th>المادة</th><th>التصنيف</th><th>تاريخ الإضافة</th><th>إجراءات</th></tr>
                 </thead>
                 <tbody id="adminFilesTbody"></tbody>
               </table>
@@ -600,8 +659,123 @@
             </div>
           </div>
 
-          <!-- إدارة المستخدمين -->
+          <!-- إدارة البلاي ليست والروابط الخارجية لملفات PDF -->
+          <div id="admintab-resources" class="admintab-panel hidden">
+            <div class="admin-card">
+              <h4 id="resFormTitle"><i class="fa-solid fa-link"></i> إضافة بلاي ليست يوتيوب أو رابط PDF خارجي أو مصدر إضافي</h4>
+              <form id="adminResourceForm" onsubmit="handleSaveResource(event)" class="grid-form">
+                <input type="hidden" id="resEditId">
+                <div class="form-group">
+                  <label>المادة (أو عام لكل المواد) *</label>
+                  <select id="resSubjectId" required></select>
+                </div>
+                <div class="form-group">
+                  <label>نوع الرابط *</label>
+                  <select id="resType" required>
+                    <option value="بلاي ليست يوتيوب">بلاي ليست يوتيوب (شرح إضافي)</option>
+                    <option value="رابط PDF خارجي">رابط PDF خارجي (كتب / مراجع / ملخصات)</option>
+                    <option value="رابط شرح خارجي">رابط شرح / موقع تعليمي خارجي</option>
+                  </select>
+                </div>
+                <div class="form-group full-width">
+                  <label>عنوان البلاي ليست أو الرابط *</label>
+                  <input type="text" id="resTitle" required placeholder="مثال: قائمة تشغيل شرح إلكترونيات القوى - م. فلان">
+                </div>
+                <div class="form-group full-width">
+                  <label>الرابط (URL) *</label>
+                  <input type="url" id="resUrl" required placeholder="https://www.youtube.com/playlist?list=... أو رابط PDF خارجي">
+                </div>
+                <div class="form-group full-width">
+                  <label>وصف مختصر (اختياري)</label>
+                  <input type="text" id="resDesc" placeholder="مثال: شرح ممتاز لمسائل الموحدات والمحولات">
+                </div>
+                <div class="form-actions full-width">
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ الرابط وإشعار الطلاب</button>
+                  <button type="button" class="btn btn-outline hidden" id="cancelResEditBtn" onclick="resetResourceForm()">إلغاء التعديل</button>
+                </div>
+              </form>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr><th>العنوان</th><th>النوع</th><th>المادة</th><th>الرابط</th><th>إجراءات</th></tr>
+                </thead>
+                <tbody id="adminResourcesTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- إدارة البرامج الهندسية -->
+          <div id="admintab-software" class="admintab-panel hidden">
+            <div class="admin-card">
+              <h4 id="swFormTitle"><i class="fa-solid fa-microchip"></i> إضافة برنامج هندسي جديد</h4>
+              <form id="adminSoftwareForm" onsubmit="handleSaveSoftware(event)" class="grid-form">
+                <input type="hidden" id="swEditId">
+                <div class="form-group">
+                  <label>اسم البرنامج *</label>
+                  <input type="text" id="swName" required placeholder="مثال: MATLAB / ETAP / AutoCAD Electrical / Proteus">
+                </div>
+                <div class="form-group">
+                  <label>التصنيف *</label>
+                  <select id="swCategory" required>
+                    <option value="نظم قوى وتحكم">نظم قوى وتحكم</option>
+                    <option value="محاكاة دوائر وإلكترونيات">محاكاة دوائر وإلكترونيات</option>
+                    <option value="رسم هندسي وتصميم">رسم هندسي وتصميم</option>
+                    <option value="برمجة وحسابات">برمجة وحسابات</option>
+                    <option value="أدوات مساعدة">أدوات مساعدة</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>الإصدار / الحجم (اختياري)</label>
+                  <input type="text" id="swVersion" placeholder="مثال: R2024a — 64-bit">
+                </div>
+                <div class="form-group">
+                  <label>رابط التحميل المباشر *</label>
+                  <input type="url" id="swDownloadUrl" required placeholder="https://...">
+                </div>
+                <div class="form-group full-width">
+                  <label>رابط فيديو شرح التثبيت والتفعيل (اختياري)</label>
+                  <input type="url" id="swGuideUrl" placeholder="https://www.youtube.com/watch?v=...">
+                </div>
+                <div class="form-group full-width">
+                  <label>وصف البرنامج واستخدامه في المواد</label>
+                  <textarea id="swDesc" rows="2" placeholder="مثال: يستخدم في محاكاة دوائر إلكترونيات القوى ورسم الموجات..."></textarea>
+                </div>
+                <div class="form-actions full-width">
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ البرنامج وإشعار الطلاب</button>
+                  <button type="button" class="btn btn-outline hidden" id="cancelSwEditBtn" onclick="resetSoftwareForm()">إلغاء التعديل</button>
+                </div>
+              </form>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr><th>البرنامج</th><th>التصنيف</th><th>الإصدار</th><th>الرابط</th><th>إجراءات</th></tr>
+                </thead>
+                <tbody id="adminSoftwareTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- إدارة المستخدمين + إرسال إشعار فوري للطلاب -->
           <div id="admintab-users" class="admintab-panel hidden">
+            <div class="admin-card">
+              <h4><i class="fa-solid fa-bullhorn"></i> إرسال إشعار فوري لهواتف جميع الطلاب</h4>
+              <form id="adminNotifForm" onsubmit="handleSendCustomNotif(event)" class="grid-form">
+                <div class="form-group">
+                  <label>عنوان الإشعار *</label>
+                  <input type="text" id="notifTitle" required placeholder="مثال: تنبيه هام بخصوص محاضرة الغد">
+                </div>
+                <div class="form-group">
+                  <label>نص الرسالة *</label>
+                  <input type="text" id="notifBody" required placeholder="مثال: تم تأجيل سكشن الدوائر للساعة 12 ظهراً بمدرج 2">
+                </div>
+                <div class="form-actions full-width">
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i> بث الإشعار الآن</button>
+                </div>
+              </form>
+            </div>
+
             <div class="table-responsive">
               <table class="data-table">
                 <thead>
@@ -626,10 +800,41 @@
       <button class="mobile-nav-item" data-page="subjects" onclick="navigateTo('subjects')">
         <i class="fa-solid fa-layer-group"></i><span>المواد</span>
       </button>
+      <button class="mobile-nav-item" data-page="hub" onclick="navigateTo('hub')">
+        <i class="fa-solid fa-microchip"></i><span>البرامج</span>
+      </button>
       <button class="mobile-nav-item admin-only hidden" data-page="admin" onclick="navigateTo('admin')">
         <i class="fa-solid fa-sliders"></i><span>الأدمن</span>
       </button>
     </nav>
+  </div>
+
+  <!-- نافذة ضبط المنبه والتذكير للموعد -->
+  <div id="alarmModal" class="modal-overlay hidden" onclick="closeAlarmModal()">
+    <div class="modal-container modal-sm" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h4><i class="fa-solid fa-bell" style="color:var(--accent)"></i> ضبط منبه وتذكير للموعد</h4>
+        <button class="icon-btn" onclick="closeAlarmModal()"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-form-body">
+        <div id="alarmEventSummary" class="alarm-summary-box"></div>
+        <div class="form-group">
+          <label for="alarmTimeInput">وقت رنين المنبه على هاتفك:</label>
+          <input type="time" id="alarmTimeInput" value="07:30">
+        </div>
+        <div class="alarm-actions-stack">
+          <button type="button" class="btn btn-primary btn-block" onclick="triggerPhoneAlarm()">
+            <i class="fa-solid fa-clock"></i> إضافة منبه في ساعة الهاتف (Alarm)
+          </button>
+          <button type="button" class="btn btn-success btn-block" onclick="triggerAppNotificationReminder()">
+            <i class="fa-solid fa-mobile-screen-button"></i> تذكير من التطبيق (يفتح التطبيق تلقائياً)
+          </button>
+          <a id="alarmGoogleCalLink" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-block">
+            <i class="fa-brands fa-google"></i> إضافة إلى تقويم Google Calendar
+          </a>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- نافذة تغيير كلمة المرور -->
@@ -672,7 +877,7 @@
     </div>
   </div>
 
-  <!-- نافذة المعاينة (PDF / YouTube) -->
+  <!-- نافذة المعاينة (PDF / YouTube / Playlist) -->
   <div id="mediaModal" class="modal-overlay hidden" onclick="closeMediaModal()">
     <div class="modal-container" onclick="event.stopPropagation()">
       <div class="modal-header">

@@ -1,13 +1,13 @@
 {
   "name": "منصة هندسة الطاقة والنظم الكهربية",
   "short_name": "هندسة الطاقة",
-  "description": "المنصة الأكاديمية لتنظيم الدراسة والجداول والامتحانات والمحاضرات",
+  "description": "منصة هندسة الطاقة والنظم الكهربية — كلية الهندسة جامعة طنطا",
   "start_url": "https://energy-2027.vercel.app/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#070d19",
-  "theme_color": "#0f172a",
+  "theme_color": "#0b1326",
   "dir": "rtl",
   "lang": "ar",
   "icons": [
