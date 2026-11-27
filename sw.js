@@ -1,4 +1,4 @@
-const CACHE_NAME = 'energy-2027-v1';
+const CACHE_NAME = 'energy-2027-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -13,7 +13,6 @@ self.addEventListener('activate', event => {
   self.clients.claim();
 });
 
-// استراتيجية Network-First لضمان ظهور أي تعديل على Vercel فوراً
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   if (!event.request.url.startsWith(self.location.origin)) return;

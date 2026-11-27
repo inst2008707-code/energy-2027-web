@@ -1,13 +1,13 @@
 {
-  "name": "منصة تنظيم الدراسة الجامعية - Energy 2027",
-  "short_name": "Energy 2027",
-  "description": "تنظيم الجداول والامتحانات ومحاضرات ومواد الدفعة",
+  "name": "منصة هندسة الطاقة والنظم الكهربية",
+  "short_name": "هندسة الطاقة",
+  "description": "المنصة الأكاديمية لتنظيم الدراسة والجداول والامتحانات والمحاضرات",
   "start_url": "https://energy-2027.vercel.app/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0b1120",
-  "theme_color": "#2563eb",
+  "background_color": "#070d19",
+  "theme_color": "#0f172a",
   "dir": "rtl",
   "lang": "ar",
   "icons": [

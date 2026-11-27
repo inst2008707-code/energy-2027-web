@@ -20,7 +20,7 @@ const VIDEO_CATEGORIES = ['محاضرات', 'سكاشن', 'كورسات'];
 const MAX_UPLOAD_MB = 25;
 
 /* ============================================================================
- * دالة الاتصال الموحّدة مع Google Apps Script API (بدون مشاكل CORS)
+ * دالة الاتصال الموحّدة مع Google Apps Script API
  * ============================================================================ */
 async function callApi(action, payload = {}) {
   const response = await fetch(API_URL, {
@@ -51,6 +51,14 @@ document.addEventListener('DOMContentLoaded', () => {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     });
   }
+  document.addEventListener('click', (e) => {
+    const wrapper = document.getElementById('userMenuWrapper');
+    const dropdown = document.getElementById('userDropdown');
+    if (wrapper && dropdown && !wrapper.contains(e.target)) {
+      dropdown.classList.add('hidden');
+    }
+  });
+
   if (APP_STATE.token) {
     loadAppData();
   } else {
@@ -78,6 +86,53 @@ function updateThemeIcon(theme) {
     btn.innerHTML = theme === 'dark'
       ? '<i class="fa-solid fa-sun"></i>'
       : '<i class="fa-solid fa-moon"></i>';
+  }
+}
+
+/* ============================================================================
+ * قائمة المستخدم بالأعلى + نافذة تغيير كلمة المرور
+ * ============================================================================ */
+function toggleUserDropdown(e) {
+  if (e) e.stopPropagation();
+  document.getElementById('userDropdown').classList.toggle('hidden');
+}
+
+function openChangePasswordModal() {
+  document.getElementById('userDropdown').classList.add('hidden');
+  document.getElementById('changePasswordForm').reset();
+  document.getElementById('passwordModal').classList.remove('hidden');
+}
+
+function closeChangePasswordModal() {
+  document.getElementById('passwordModal').classList.add('hidden');
+}
+
+async function handleChangePassword(e) {
+  e.preventDefault();
+  const currentPassword = document.getElementById('curPassInput').value;
+  const newPassword = document.getElementById('newPassInput').value;
+  const confirmPassword = document.getElementById('confirmPassInput').value;
+
+  if (newPassword.length < 6) {
+    return showToast('كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل.', 'error');
+  }
+  if (newPassword !== confirmPassword) {
+    return showToast('تأكيد كلمة المرور الجديدة غير متطابق.', 'error');
+  }
+
+  showLoader('جاري تحديث كلمة المرور...');
+  try {
+    const res = await callApi('changePassword', { currentPassword, newPassword });
+    hideLoader();
+    if (res.success) {
+      closeChangePasswordModal();
+      showToast(res.message || 'تم تغيير كلمة المرور بنجاح.', 'success');
+    } else {
+      showToast(res.message || 'تعذر تغيير كلمة المرور.', 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast(err.message, 'error');
   }
 }
 
@@ -119,18 +174,28 @@ function escapeJsArg(str) {
     .replace(/\r?\n/g, ' ');
 }
 
+function formatArabicTime(timeStr) {
+  if (!timeStr) return 'غير محدد';
+  const parts = String(timeStr).split(':');
+  if (parts.length < 2) return timeStr;
+  let h = Number(parts[0]);
+  const m = String(parts[1]).padStart(2, '0');
+  if (isNaN(h)) return timeStr;
+  const period = h >= 12 ? 'م' : 'ص';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${m} ${period}`;
+}
+
 function downloadStudyFile(url, subjectName, category, title) {
   const cleanTitle = String(title || 'file').trim();
   const fileName = cleanTitle.toLowerCase().endsWith('.pdf') ? cleanTitle : (cleanTitle + '.pdf');
 
-  // إذا كان الطالب فاتح المنصة من تطبيق الأندرويد (APK) -> إنشاء الفولدرات والتحميل تلقائياً
   if (window.AndroidApp && typeof window.AndroidApp.downloadFile === 'function') {
     window.AndroidApp.downloadFile(url, subjectName, category, fileName);
     showToast(`بدأ التحميل في مجلد: Energy-2027 / ${subjectName} / ${category}`, 'success');
     return;
   }
 
-  // إذا كان فاتح من المتصفح العادي أو iOS -> تحميل مباشر باسم منظم
   const a = document.createElement('a');
   a.href = url;
   a.target = '_blank';
@@ -148,8 +213,12 @@ function parseEventDateTime(dateStr, timeStr) {
   return new Date(Number(d[0]), Number(d[1]) - 1, Number(d[2]), Number(t[0] || 0), Number(t[1] || 0));
 }
 
+function getSubjectObj(subjectId) {
+  return APP_STATE.subjects.find(s => s.ID === subjectId) || null;
+}
+
 function getSubjectName(subjectId) {
-  const sub = APP_STATE.subjects.find(s => s.ID === subjectId);
+  const sub = getSubjectObj(subjectId);
   return sub ? sub.Name : 'مادة غير معروفة';
 }
 
@@ -244,6 +313,7 @@ async function handleRegister(e) {
 }
 
 function handleLogout() {
+  document.getElementById('userDropdown').classList.add('hidden');
   const oldToken = APP_STATE.token;
   localStorage.removeItem('uni_session_token');
   APP_STATE.token = '';
@@ -302,9 +372,14 @@ function refreshData() { loadAppData(); }
 
 function setupUserShell() {
   const u = APP_STATE.user;
-  document.getElementById('sidebarUserName').textContent = u.name;
-  document.getElementById('sidebarUserRole').textContent = u.role === 'Admin' ? 'مسؤول المنصة (Admin)' : 'طالب جامعي';
-  document.getElementById('sidebarAvatar').textContent = (u.name || 'م').trim().charAt(0);
+  const initial = (u.name || 'م').trim().charAt(0);
+  const roleLabel = u.role === 'Admin' ? 'مسؤول المنصة' : 'طالب';
+
+  document.getElementById('topbarUserName').textContent = u.name;
+  document.getElementById('topbarUserRole').textContent = roleLabel;
+  document.getElementById('topbarAvatar').textContent = initial;
+  document.getElementById('dropdownUserName').textContent = u.name;
+  document.getElementById('dropdownUserEmail').textContent = u.email;
 
   const isAdmin = u.role === 'Admin';
   document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !isAdmin));
@@ -336,12 +411,12 @@ function navigateTo(page) {
 
   const titles = {
     home: 'الصفحة الرئيسية',
-    schedule: 'الجدول والمواعيد',
+    schedule: 'جدول المواعيد والامتحانات',
     subjects: 'المواد الدراسية والمكتبة',
     'subject-detail': 'تفاصيل المادة الدراسية',
     admin: 'لوحة تحكم الأدمن'
   };
-  document.getElementById('pageTitle').textContent = titles[page] || 'منصة الدراسة';
+  document.getElementById('pageTitle').textContent = titles[page] || 'منصة هندسة الطاقة والنظم الكهربية';
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -356,6 +431,80 @@ function renderAllViews() {
   if (APP_STATE.user && APP_STATE.user.role === 'Admin') {
     renderAdminTables();
   }
+}
+
+/* ============================================================================
+ * عرض المواعيد كجدول احترافي منظم (اليوم | الوقت | المادة | النوع | الجزء المقرر | التقويم)
+ * ============================================================================ */
+function renderEventsTableHtml(eventsList, options = {}) {
+  const hideSubjectCol = !!options.hideSubjectCol;
+  if (!eventsList || eventsList.length === 0) {
+    return `<div class="empty-state"><i class="fa-regular fa-calendar-check"></i><p>${options.emptyText || 'لا توجد مواعيد مسجلة حالياً.'}</p></div>`;
+  }
+
+  const now = Date.now();
+  const rowsHtml = eventsList.map(ev => {
+    const dt = ev._dt || parseEventDateTime(ev.Date, ev.Time);
+    const hoursLeft = (dt.getTime() - now) / 3600000;
+    const isUrgent = hoursLeft > 0 && hoursLeft <= 48;
+    const sub = getSubjectObj(ev.SubjectID);
+    const subName = sub ? sub.Name : 'مادة غير معروفة';
+    const subCode = sub && sub.Code ? sub.Code : '';
+
+    return `
+      <tr class="${isUrgent ? 'row-urgent' : ''}">
+        <td>
+          <div class="cell-day">
+            <strong>${escapeHtml(ev.DayName || '—')}</strong>
+            <span>${escapeHtml(ev.Date)}</span>
+            ${isUrgent ? '<span class="badge-urgent"><i class="fa-solid fa-bell"></i> خلال 48 ساعة</span>' : ''}
+          </div>
+        </td>
+        <td>
+          <span class="time-pill"><i class="fa-regular fa-clock"></i> ${escapeHtml(formatArabicTime(ev.Time))}</span>
+        </td>
+        ${!hideSubjectCol ? `
+        <td>
+          <div class="cell-subject">
+            <strong>${escapeHtml(subName)}</strong>
+            ${subCode ? `<small>${escapeHtml(subCode)}</small>` : ''}
+          </div>
+        </td>` : ''}
+        <td>
+          <span class="badge ${getEventBadgeClass(ev.Type)}">${escapeHtml(ev.Type)}</span>
+        </td>
+        <td class="cell-scope">
+          ${ev.ExamScope
+            ? `<div class="scope-main">${escapeHtml(ev.ExamScope)}</div>`
+            : '<span class="scope-empty">—</span>'}
+          ${ev.Notes
+            ? `<div class="scope-notes"><i class="fa-regular fa-note-sticky"></i> ${escapeHtml(ev.Notes)}</div>`
+            : ''}
+        </td>
+        <td style="white-space:nowrap;">
+          <a href="${buildGoogleCalendarUrl(ev)}" target="_blank" rel="noopener" class="btn btn-outline btn-xs" title="إضافة إلى تقويم جوجل">
+            <i class="fa-brands fa-google"></i> تذكير
+          </a>
+        </td>
+      </tr>`;
+  }).join('');
+
+  return `
+    <div class="schedule-table-wrap">
+      <table class="schedule-table">
+        <thead>
+          <tr>
+            <th>اليوم والتاريخ</th>
+            <th>الوقت</th>
+            ${!hideSubjectCol ? '<th>المادة</th>' : ''}
+            <th>نوع الحدث</th>
+            <th>الجزء المقرر / المطلوب</th>
+            <th>التقويم</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>`;
 }
 
 /* ============================================================================
@@ -380,7 +529,7 @@ function renderUrgentBanner() {
   if (urgent.length > 0) {
     const first = urgent[0];
     document.getElementById('urgentAlertText').textContent =
-      `تنبيه عاجل: لديك ${urgent.length} موعد/امتحان خلال أقل من 48 ساعة! الأقرب: ${first.Type} في مادة ${getSubjectName(first.SubjectID)} (${first.Date})`;
+      `تنبيه عاجل: لديك ${urgent.length} موعد/امتحان خلال أقل من 48 ساعة! الأقرب: ${first.Type} — ${getSubjectName(first.SubjectID)} (${first.Date})`;
     bar.classList.remove('hidden');
   } else {
     bar.classList.add('hidden');
@@ -401,10 +550,9 @@ function renderHomePage() {
   APP_STATE.videos.forEach(v => { if (APP_STATE.progressSet.has('Video:' + v.ID)) completed++; });
   document.getElementById('statOverallProgress').textContent = (totalItems > 0 ? Math.round((completed / totalItems) * 100) : 0) + '%';
 
-  const container = document.getElementById('homeUpcomingList');
-  container.innerHTML = upcoming.length
-    ? upcoming.slice(0, 10).map(renderEventCardHtml).join('')
-    : '<div class="empty-state"><i class="fa-regular fa-calendar-check"></i><p>لا توجد مواعيد أو امتحانات قادمة حالياً.</p></div>';
+  document.getElementById('homeUpcomingList').innerHTML = renderEventsTableHtml(upcoming.slice(0, 12), {
+    emptyText: 'لا توجد مواعيد أو امتحانات قادمة حالياً.'
+  });
 }
 
 function startCountdown(nextEvent) {
@@ -422,9 +570,9 @@ function startCountdown(nextEvent) {
   }
 
   titleEl.textContent = `${nextEvent.Type} — ${getSubjectName(nextEvent.SubjectID)}`;
-  metaEl.textContent = `${nextEvent.DayName || ''} | ${nextEvent.Date} الساعة ${nextEvent.Time || ''}`;
+  metaEl.textContent = `${nextEvent.DayName || ''} | ${nextEvent.Date} — الساعة ${formatArabicTime(nextEvent.Time)}`;
   if (nextEvent.ExamScope) {
-    scopeEl.textContent = 'المقرر: ' + nextEvent.ExamScope;
+    scopeEl.textContent = 'الجزء المقرر: ' + nextEvent.ExamScope;
     scopeEl.classList.remove('hidden');
   } else {
     scopeEl.classList.add('hidden');
@@ -447,34 +595,6 @@ function startCountdown(nextEvent) {
   APP_STATE.countdownInterval = setInterval(updateTick, 1000);
 }
 
-function renderEventCardHtml(ev) {
-  const dt = ev._dt || parseEventDateTime(ev.Date, ev.Time);
-  const hoursLeft = (dt.getTime() - Date.now()) / 3600000;
-  const isUrgent = hoursLeft > 0 && hoursLeft <= 48;
-
-  return `
-    <div class="event-card ${isUrgent ? 'urgent' : ''}">
-      <div class="event-top">
-        <div class="event-badges">
-          <span class="badge ${getEventBadgeClass(ev.Type)}">${escapeHtml(ev.Type)}</span>
-          ${isUrgent ? '<span class="badge badge-urgent"><i class="fa-solid fa-bell"></i> عاجل - أقل من 48 ساعة</span>' : ''}
-        </div>
-        <div class="event-datetime">
-          <span><i class="fa-regular fa-calendar"></i> ${escapeHtml(ev.DayName || '')} ${escapeHtml(ev.Date)}</span>
-          ${ev.Time ? `<span><i class="fa-regular fa-clock"></i> ${escapeHtml(ev.Time)}</span>` : ''}
-        </div>
-      </div>
-      <div class="event-subject">${escapeHtml(getSubjectName(ev.SubjectID))}</div>
-      ${ev.ExamScope ? `<div class="event-scope-box"><strong>الجزء المقرر / المطلوب:</strong>${escapeHtml(ev.ExamScope)}</div>` : ''}
-      ${ev.Notes ? `<div class="event-notes"><i class="fa-regular fa-note-sticky"></i> ${escapeHtml(ev.Notes)}</div>` : ''}
-      <div class="event-footer">
-        <a href="${buildGoogleCalendarUrl(ev)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
-          <i class="fa-brands fa-google"></i> إضافة لتقويم جوجل
-        </a>
-      </div>
-    </div>`;
-}
-
 function renderSchedulePage() {
   const subFilter = document.getElementById('filterEventSubject').value;
   const typeFilter = document.getElementById('filterEventType').value;
@@ -491,10 +611,9 @@ function renderSchedulePage() {
     })
     .sort((a, b) => a._dt - b._dt);
 
-  const container = document.getElementById('scheduleEventsList');
-  container.innerHTML = filtered.length
-    ? filtered.map(renderEventCardHtml).join('')
-    : '<div class="empty-state"><i class="fa-regular fa-calendar-xmark"></i><p>لا توجد مواعيد مطابقة للفلتر المحدد.</p></div>';
+  document.getElementById('scheduleEventsList').innerHTML = renderEventsTableHtml(filtered, {
+    emptyText: 'لا توجد مواعيد مطابقة للفلتر المحدد.'
+  });
 }
 
 /* ============================================================================
@@ -526,12 +645,12 @@ function renderSubjectsPage() {
             <h3>${escapeHtml(sub.Name)}</h3>
             ${sub.Code ? `<span class="code-pill">${escapeHtml(sub.Code)}</span>` : ''}
           </div>
-          <p>${escapeHtml(sub.Description || 'اضغط لاستعراض الملفات والفيديوهات والمواعيد')}</p>
+          <p>${escapeHtml(sub.Description || 'اضغط لاستعراض المحاضرات والفيديوهات وجدول المادة')}</p>
         </div>
         <div>
           <div class="subject-counts">
-            <span><i class="fa-solid fa-file-pdf"></i> ${p.filesCount} ملف</span>
-            <span><i class="fa-solid fa-circle-play"></i> ${p.videosCount} فيديو</span>
+            <span><i class="fa-solid fa-file-pdf" style="color:#dc2626"></i> ${p.filesCount} ملف</span>
+            <span><i class="fa-solid fa-circle-play" style="color:#2563eb"></i> ${p.videosCount} فيديو</span>
           </div>
           <div class="progress-wrapper" style="margin-top:10px;">
             <div class="progress-meta"><span>إنجاز المذاكرة</span><strong>${p.pct}% (${p.done}/${p.total})</strong></div>
@@ -588,7 +707,7 @@ function renderSubjectDetail(subjectId) {
         }).join('')}
       </div>`;
   }).join('');
-  document.getElementById('subtab-pdfs').innerHTML = pdfHtml || '<div class="empty-state"><i class="fa-regular fa-file-pdf"></i><p>لا توجد ملفات PDF مرفوعة لهذه المادة بعد.</p></div>';
+  document.getElementById('subtab-pdfs').innerHTML = pdfHtml || '<div class="panel-card"><div class="empty-state"><i class="fa-regular fa-file-pdf"></i><p>لا توجد ملفات PDF مرفوعة لهذه المادة بعد.</p></div></div>';
 
   const subVideos = APP_STATE.videos.filter(v => v.SubjectID === subjectId);
   const vidHtml = VIDEO_CATEGORIES.map(cat => {
@@ -616,15 +735,16 @@ function renderSubjectDetail(subjectId) {
         }).join('')}
       </div>`;
   }).join('');
-  document.getElementById('subtab-videos').innerHTML = vidHtml || '<div class="empty-state"><i class="fa-solid fa-video-slash"></i><p>لا توجد فيديوهات مضافة لهذه المادة بعد.</p></div>';
+  document.getElementById('subtab-videos').innerHTML = vidHtml || '<div class="panel-card"><div class="empty-state"><i class="fa-solid fa-video-slash"></i><p>لا توجد فيديوهات مضافة لهذه المادة بعد.</p></div></div>';
 
   const subEvents = APP_STATE.events
     .filter(ev => ev.SubjectID === subjectId)
     .map(ev => ({ ...ev, _dt: parseEventDateTime(ev.Date, ev.Time) }))
     .sort((a, b) => a._dt - b._dt);
-  document.getElementById('subtab-events').innerHTML = subEvents.length
-    ? `<div class="events-list">${subEvents.map(renderEventCardHtml).join('')}</div>`
-    : '<div class="empty-state"><i class="fa-regular fa-calendar"></i><p>لا توجد مواعيد مسجلة لهذه المادة.</p></div>';
+  document.getElementById('subtab-events').innerHTML = `<div class="panel-card">${renderEventsTableHtml(subEvents, {
+    hideSubjectCol: true,
+    emptyText: 'لا توجد مواعيد مسجلة لهذه المادة.'
+  })}</div>`;
 }
 
 function switchSubjectTab(tabName) {
@@ -725,9 +845,9 @@ function renderAdminTables() {
 
   document.getElementById('adminEventsTbody').innerHTML = APP_STATE.events.map(e => `
     <tr>
-      <td>${escapeHtml(getSubjectName(e.SubjectID))}</td>
+      <td><strong>${escapeHtml(getSubjectName(e.SubjectID))}</strong></td>
       <td><span class="badge ${getEventBadgeClass(e.Type)}">${escapeHtml(e.Type)}</span></td>
-      <td>${escapeHtml(e.DayName)} ${escapeHtml(e.Date)} (${escapeHtml(e.Time)})</td>
+      <td>${escapeHtml(e.DayName)} ${escapeHtml(e.Date)} — ${escapeHtml(formatArabicTime(e.Time))}</td>
       <td>${escapeHtml(e.ExamScope)}</td>
       <td class="table-actions">
         <button class="btn btn-outline btn-sm" onclick="editEvent('${e.ID}')">تعديل</button>
@@ -804,7 +924,7 @@ function editSubject(id) {
   document.getElementById('subName').value = s.Name;
   document.getElementById('subCode').value = s.Code;
   document.getElementById('subDesc').value = s.Description;
-  document.getElementById('subjectFormTitle').textContent = 'تعديل المادة: ' + s.Name;
+  document.getElementById('subjectFormTitle').innerHTML = '<i class="fa-solid fa-pen"></i> تعديل المادة: ' + escapeHtml(s.Name);
   document.getElementById('cancelSubEditBtn').classList.remove('hidden');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -812,7 +932,7 @@ function editSubject(id) {
 function resetSubjectForm() {
   document.getElementById('adminSubjectForm').reset();
   document.getElementById('subEditId').value = '';
-  document.getElementById('subjectFormTitle').textContent = 'إضافة مادة دراسية جديدة';
+  document.getElementById('subjectFormTitle').innerHTML = '<i class="fa-solid fa-plus-circle"></i> إضافة مادة دراسية جديدة';
   document.getElementById('cancelSubEditBtn').classList.add('hidden');
 }
 
@@ -859,7 +979,7 @@ function editEvent(id) {
   document.getElementById('evtTime').value = ev.Time;
   document.getElementById('evtScope').value = ev.ExamScope;
   document.getElementById('evtNotes').value = ev.Notes;
-  document.getElementById('eventFormTitle').textContent = 'تعديل الموعد';
+  document.getElementById('eventFormTitle').innerHTML = '<i class="fa-solid fa-pen"></i> تعديل الموعد';
   document.getElementById('cancelEvtEditBtn').classList.remove('hidden');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -867,7 +987,7 @@ function editEvent(id) {
 function resetEventForm() {
   document.getElementById('adminEventForm').reset();
   document.getElementById('evtEditId').value = '';
-  document.getElementById('eventFormTitle').textContent = 'إضافة موعد / امتحان جديد';
+  document.getElementById('eventFormTitle').innerHTML = '<i class="fa-solid fa-calendar-plus"></i> إضافة موعد / امتحان جديد';
   document.getElementById('cancelEvtEditBtn').classList.add('hidden');
 }
 
@@ -974,7 +1094,7 @@ function editVideo(id) {
   document.getElementById('vidCategory').value = v.Category;
   document.getElementById('vidTitle').value = v.Title;
   document.getElementById('vidUrl').value = v.VideoUrl;
-  document.getElementById('videoFormTitle').textContent = 'تعديل الفيديو';
+  document.getElementById('videoFormTitle').innerHTML = '<i class="fa-solid fa-pen"></i> تعديل الفيديو';
   document.getElementById('cancelVidEditBtn').classList.remove('hidden');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -982,7 +1102,7 @@ function editVideo(id) {
 function resetVideoForm() {
   document.getElementById('adminVideoForm').reset();
   document.getElementById('vidEditId').value = '';
-  document.getElementById('videoFormTitle').textContent = 'إضافة رابط فيديو جديد';
+  document.getElementById('videoFormTitle').innerHTML = '<i class="fa-solid fa-video"></i> إضافة رابط فيديو جديد';
   document.getElementById('cancelVidEditBtn').classList.add('hidden');
 }
 
