@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>منصة تنظيم الدراسة الجامعية - Energy 2027</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Energy 2027">
+  <link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+  <!-- مؤشر التحميل العام -->
+  <div id="globalLoader" class="loader-overlay hidden">
+    <div class="loader-box">
+      <div class="spinner"></div>
+      <p id="loaderText">جاري التحميل...</p>
+    </div>
+  </div>
+
+  <!-- حاوية التنبيهات -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- شاشة تسجيل الدخول وإنشاء الحساب -->
+  <section id="authSection" class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="brand-icon"><i class="fa-solid fa-graduation-cap"></i></div>
+        <h1>منصة تنظيم الدراسة الجامعية</h1>
+        <p>جدولك، محاضراتك، وامتحاناتك في مكان واحد</p>
+      </div>
+
+      <div class="auth-tabs">
+        <button class="auth-tab active" id="tabLoginBtn" onclick="switchAuthTab('login')">تسجيل الدخول</button>
+        <button class="auth-tab" id="tabRegisterBtn" onclick="switchAuthTab('register')">إنشاء حساب جديد</button>
+      </div>
+
+      <form id="loginForm" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label for="loginEmail">البريد الإلكتروني</label>
+          <input type="email" id="loginEmail" required placeholder="example@university.edu">
+        </div>
+        <div class="form-group">
+          <label for="loginPassword">كلمة المرور</label>
+          <input type="password" id="loginPassword" required placeholder="••••••••">
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">
+          <i class="fa-solid fa-right-to-bracket"></i> دخول للمنصة
+        </button>
+      </form>
+
+      <form id="registerForm" class="hidden" onsubmit="handleRegister(event)">
+        <div class="form-group">
+          <label for="regName">الاسم الكامل</label>
+          <input type="text" id="regName" required placeholder="مثال: أحمد محمد علي">
+        </div>
+        <div class="form-group">
+          <label for="regEmail">البريد الإلكتروني</label>
+          <input type="email" id="regEmail" required placeholder="student@university.edu">
+        </div>
+        <div class="form-group">
+          <label for="regPassword">كلمة المرور (6 أحرف على الأقل)</label>
+          <input type="password" id="regPassword" required minlength="6" placeholder="••••••••">
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">
+          <i class="fa-solid fa-user-plus"></i> تسجيل حساب جديد
+        </button>
+        <p class="auth-note">ملاحظة: يتطلب الحساب الجديد تفعيل المسؤول قبل التمكن من الدخول.</p>
+      </form>
+
+      <div class="auth-footer">
+        <button class="btn-icon-text" onclick="toggleTheme()">
+          <i class="fa-solid fa-circle-half-stroke"></i> تبديل المظهر (ليلي / نهاري)
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- واجهة التطبيق الرئيسية -->
+  <div id="appShell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <i class="fa-solid fa-graduation-cap"></i>
+        <span>منصة الدراسة</span>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-page="home" onclick="navigateTo('home')">
+          <i class="fa-solid fa-house"></i> <span>الرئيسية</span>
+        </button>
+        <button class="nav-item" data-page="schedule" onclick="navigateTo('schedule')">
+          <i class="fa-solid fa-calendar-days"></i> <span>الجدول والمواعيد</span>
+        </button>
+        <button class="nav-item" data-page="subjects" onclick="navigateTo('subjects')">
+          <i class="fa-solid fa-book-open"></i> <span>المواد الدراسية</span>
+        </button>
+        <button class="nav-item admin-only hidden" data-page="admin" onclick="navigateTo('admin')">
+          <i class="fa-solid fa-screwdriver-wrench"></i> <span>لوحة تحكم الأدمن</span>
+          <span id="pendingBadgeSidebar" class="nav-badge hidden">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <div class="user-avatar" id="sidebarAvatar">م</div>
+          <div class="user-meta">
+            <strong id="sidebarUserName">المستخدم</strong>
+            <small id="sidebarUserRole">طالب</small>
+          </div>
+        </div>
+        <button class="btn btn-outline btn-sm btn-block" onclick="handleLogout()">
+          <i class="fa-solid fa-arrow-right-from-bracket"></i> تسجيل الخروج
+        </button>
+      </div>
+    </aside>
+
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h2 id="pageTitle">الصفحة الرئيسية</h2>
+        </div>
+        <div class="topbar-actions">
+          <button class="icon-btn" title="تحديث البيانات" onclick="refreshData()">
+            <i class="fa-solid fa-rotate"></i>
+          </button>
+          <button class="icon-btn" id="themeToggleBtn" title="تبديل الوضع الليلي/النهاري" onclick="toggleTheme()">
+            <i class="fa-solid fa-moon"></i>
+          </button>
+          <button class="icon-btn mobile-only" title="تسجيل الخروج" onclick="handleLogout()">
+            <i class="fa-solid fa-arrow-right-from-bracket"></i>
+          </button>
+        </div>
+      </header>
+
+      <div id="urgentAlertBar" class="urgent-bar hidden">
+        <div class="urgent-bar-content">
+          <i class="fa-solid fa-triangle-exclamation fa-beat"></i>
+          <span id="urgentAlertText"></span>
+        </div>
+        <button class="urgent-bar-btn" onclick="navigateTo('schedule')">عرض التفاصيل</button>
+      </div>
+
+      <main class="content-area">
+        <!-- الصفحة الرئيسية -->
+        <section id="page-home" class="page-section">
+          <div class="countdown-card" id="countdownCard">
+            <div class="countdown-info">
+              <span class="countdown-label"><i class="fa-solid fa-hourglass-half"></i> أقرب اختبار أو تسليم قادم</span>
+              <h3 id="countdownTitle">لا توجد اختبارات قادمة حالياً</h3>
+              <p id="countdownMeta" class="countdown-meta"></p>
+              <div id="countdownScope" class="countdown-scope hidden"></div>
+            </div>
+            <div class="countdown-timer" id="countdownTimer">
+              <div class="time-box"><span id="cdDays">00</span><small>يوم</small></div>
+              <div class="time-box"><span id="cdHours">00</span><small>ساعة</small></div>
+              <div class="time-box"><span id="cdMinutes">00</span><small>دقيقة</small></div>
+              <div class="time-box"><span id="cdSeconds">00</span><small>ثانية</small></div>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-icon blue"><i class="fa-solid fa-book"></i></div>
+              <div>
+                <span class="stat-label">المواد الدراسية</span>
+                <strong class="stat-value" id="statSubjectsCount">0</strong>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon amber"><i class="fa-solid fa-clock"></i></div>
+              <div>
+                <span class="stat-label">مواعيد قادمة</span>
+                <strong class="stat-value" id="statUpcomingCount">0</strong>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon green"><i class="fa-solid fa-chart-line"></i></div>
+              <div>
+                <span class="stat-label">نسبة المذاكرة الإجمالية</span>
+                <strong class="stat-value" id="statOverallProgress">0%</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-header">
+            <h3><i class="fa-solid fa-calendar-check"></i> أهم المواعيد والامتحانات القادمة</h3>
+            <button class="btn btn-outline btn-sm" onclick="navigateTo('schedule')">عرض الجدول الكامل</button>
+          </div>
+          <div id="homeUpcomingList" class="events-list"></div>
+        </section>
+
+        <!-- صفحة الجدول والمواعيد -->
+        <section id="page-schedule" class="page-section hidden">
+          <div class="filters-bar">
+            <div class="filter-group">
+              <label for="filterEventSubject">المادة:</label>
+              <select id="filterEventSubject" onchange="renderSchedulePage()">
+                <option value="ALL">جميع المواد</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label for="filterEventType">نوع الحدث:</label>
+              <select id="filterEventType" onchange="renderSchedulePage()">
+                <option value="ALL">جميع الأنواع</option>
+                <option value="كويز">كويز</option>
+                <option value="ميدترم">ميدترم</option>
+                <option value="فاينل">فاينل</option>
+                <option value="تسليم تقرير">تسليم تقرير</option>
+                <option value="محاضرة">محاضرة</option>
+                <option value="سكشن">سكشن</option>
+                <option value="كورس">كورس</option>
+              </select>
+            </div>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="filterShowPast" onchange="renderSchedulePage()">
+              <span>إظهار المواعيد السابقة</span>
+            </label>
+          </div>
+          <div id="scheduleEventsList" class="events-list"></div>
+        </section>
+
+        <!-- صفحة المواد الدراسية -->
+        <section id="page-subjects" class="page-section hidden">
+          <div id="subjectsGrid" class="subjects-grid"></div>
+        </section>
+
+        <!-- صفحة تفاصيل المادة -->
+        <section id="page-subject-detail" class="page-section hidden">
+          <div class="detail-header">
+            <button class="btn btn-outline btn-sm" onclick="navigateTo('subjects')">
+              <i class="fa-solid fa-arrow-right"></i> العودة للمواد
+            </button>
+            <div class="detail-title-box">
+              <h3 id="detailSubjectName">اسم المادة</h3>
+              <span id="detailSubjectCode" class="code-pill">CODE</span>
+            </div>
+            <p id="detailSubjectDesc" class="detail-desc"></p>
+            <div class="progress-wrapper">
+              <div class="progress-meta">
+                <span>نسبة إنجاز المذاكرة في هذه المادة</span>
+                <strong id="detailProgressText">0%</strong>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="detailProgressFill" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="inner-tabs">
+            <button class="inner-tab active" data-subtab="pdfs" onclick="switchSubjectTab('pdfs')">
+              <i class="fa-solid fa-file-pdf"></i> ملفات PDF
+            </button>
+            <button class="inner-tab" data-subtab="videos" onclick="switchSubjectTab('videos')">
+              <i class="fa-solid fa-circle-play"></i> روابط الفيديوهات
+            </button>
+            <button class="inner-tab" data-subtab="events" onclick="switchSubjectTab('events')">
+              <i class="fa-solid fa-calendar-day"></i> مواعيد المادة
+            </button>
+          </div>
+
+          <div id="subtab-pdfs" class="subtab-panel"></div>
+          <div id="subtab-videos" class="subtab-panel hidden"></div>
+          <div id="subtab-events" class="subtab-panel hidden"></div>
+        </section>
+
+        <!-- لوحة تحكم الأدمن -->
+        <section id="page-admin" class="page-section hidden">
+          <div class="inner-tabs admin-tabs">
+            <button class="inner-tab active" data-admintab="subjects" onclick="switchAdminTab('subjects')">
+              <i class="fa-solid fa-book"></i> المواد
+            </button>
+            <button class="inner-tab" data-admintab="events" onclick="switchAdminTab('events')">
+              <i class="fa-solid fa-calendar-plus"></i> المواعيد
+            </button>
+            <button class="inner-tab" data-admintab="files" onclick="switchAdminTab('files')">
+              <i class="fa-solid fa-file-arrow-up"></i> ملفات PDF
+            </button>
+            <button class="inner-tab" data-admintab="videos" onclick="switchAdminTab('videos')">
+              <i class="fa-solid fa-video"></i> الفيديوهات
+            </button>
+            <button class="inner-tab" data-admintab="users" onclick="switchAdminTab('users')">
+              <i class="fa-solid fa-users-gear"></i> المستخدمون
+              <span id="pendingBadgeTab" class="nav-badge hidden">0</span>
+            </button>
+          </div>
+
+          <!-- إدارة المواد -->
+          <div id="admintab-subjects" class="admintab-panel">
+            <div class="admin-card">
+              <h4 id="subjectFormTitle">إضافة مادة دراسية جديدة</h4>
+              <form id="adminSubjectForm" onsubmit="handleSaveSubject(event)" class="grid-form">
+                <input type="hidden" id="subEditId">
+                <div class="form-group">
+                  <label>اسم المادة *</label>
+                  <input type="text" id="subName" required placeholder="مثال: إلكترونيات القوى">
+                </div>
+                <div class="form-group">
+                  <label>كود المادة</label>
+                  <input type="text" id="subCode" placeholder="مثال: EPE201">
+                </div>
+                <div class="form-group full-width">
+                  <label>وصف مختصر</label>
+                  <input type="text" id="subDesc" placeholder="نبذة عن المادة أو اسم الدكتور...">
+                </div>
+                <div class="form-actions full-width">
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ المادة</button>
+                  <button type="button" class="btn btn-outline hidden" id="cancelSubEditBtn" onclick="resetSubjectForm()">إلغاء التعديل</button>
+                </div>
+              </form>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr><th>اسم المادة</th><th>الكود</th><th>الوصف</th><th>إجراءات</th></tr>
+                </thead>
+                <tbody id="adminSubjectsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- إدارة المواعيد -->
+          <div id="admintab-events" class="admintab-panel hidden">
+            <div class="admin-card">
+              <h4 id="eventFormTitle">إضافة موعد / امتحان جديد</h4>
+              <form id="adminEventForm" onsubmit="handleSaveEvent(event)" class="grid-form">
+                <input type="hidden" id="evtEditId">
+                <div class="form-group">
+                  <label>المادة *</label>
+                  <select id="evtSubjectId" required></select>
+                </div>
+                <div class="form-group">
+                  <label>نوع الحدث *</label>
+                  <select id="evtType" required>
+                    <option value="كويز">كويز</option>
+                    <option value="ميدترم">ميدترم</option>
+                    <option value="فاينل">فاينل</option>
+                    <option value="تسليم تقرير">تسليم تقرير</option>
+                    <option value="محاضرة">محاضرة</option>
+                    <option value="سكشن">سكشن</option>
+                    <option value="كورس">كورس</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>التاريخ *</label>
+                  <input type="date" id="evtDate" required onchange="autoFillArabicDay()">
+                </div>
+                <div class="form-group">
+                  <label>اليوم</label>
+                  <input type="text" id="evtDayName" placeholder="يُملأ تلقائياً من التاريخ">
+                </div>
+                <div class="form-group">
+                  <label>الوقت</label>
+                  <input type="time" id="evtTime" value="09:00">
+                </div>
+                <div class="form-group full-width">
+                  <label>الجزء المقرر في الامتحان أو المطلوب في التقرير</label>
+                  <textarea id="evtScope" rows="2" placeholder="مثال: المحاضرات من 1 إلى 5 + شيت 1 و 2"></textarea>
+                </div>
+                <div class="form-group full-width">
+                  <label>ملاحظات إضافية</label>
+                  <input type="text" id="evtNotes" placeholder="مثال: مدرج 3 - يسمح بالآلة الحاسبة">
+                </div>
+                <div class="form-group full-width">
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="evtSyncCalendar">
+                    <span>إضافة تلقائية إلى تقويم Google Calendar الخاص بي مع تذكير قبل 24 و48 ساعة</span>
+                  </label>
+                </div>
+                <div class="form-actions full-width">
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ الموعد</button>
+                  <button type="button" class="btn btn-outline hidden" id="cancelEvtEditBtn" onclick="resetEventForm()">إلغاء التعديل</button>
+                </div>
+              </form>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr><th>المادة</th><th>النوع</th><th>التاريخ والوقت</th><th>الجزء المقرر</th><th>إجراءات</th></tr>
+                </thead>
+                <tbody id="adminEventsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- إدارة ملفات PDF -->
+          <div id="admintab-files" class="admintab-panel hidden">
+            <div class="admin-card">
+              <h4>رفع ملف PDF إلى Google Drive أو ربط ملف جاهز</h4>
+              <div class="mode-switch">
+                <label class="radio-pill">
+                  <input type="radio" name="fileUploadMode" value="upload" checked onchange="toggleFileUploadMode()">
+                  <span><i class="fa-solid fa-cloud-arrow-up"></i> رفع من الجهاز (حتى 25MB)</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="fileUploadMode" value="link" onchange="toggleFileUploadMode()">
+                  <span><i class="fa-solid fa-link"></i> لصق رابط Google Drive (للملفات الأكبر)</span>
+                </label>
+              </div>
+              <form id="adminFileForm" onsubmit="handleUploadFile(event)" class="grid-form">
+                <div class="form-group">
+                  <label>المادة *</label>
+                  <select id="fileSubjectId" required></select>
+                </div>
+                <div class="form-group">
+                  <label>التصنيف *</label>
+                  <select id="fileCategory" required>
+                    <option value="محاضرات">محاضرات</option>
+                    <option value="سكاشن">سكاشن</option>
+                    <option value="كورسات">كورسات</option>
+                    <option value="امتحانات فاينل">امتحانات فاينل</option>
+                    <option value="امتحانات ميدترم">امتحانات ميدترم</option>
+                    <option value="كويزات">كويزات</option>
+                  </select>
+                </div>
+                <div class="form-group full-width">
+                  <label>عنوان الملف *</label>
+                  <input type="text" id="fileTitle" required placeholder="مثال: المحاضرة الثالثة">
+                </div>
+                <div class="form-group full-width" id="fileInputGroup">
+                  <label>اختر ملف PDF من جهازك *</label>
+                  <input type="file" id="filePdfInput" accept=".pdf,application/pdf">
+                  <small class="help-text">
+                    الرفع المباشر يدعم حتى <strong>25 ميجابايت</strong>. للملفات الأكبر، ارفعها على Drive واختر "لصق رابط Google Drive".
+                  </small>
+                </div>
+                <div class="form-group full-width hidden" id="fileLinkGroup">
+                  <label>رابط الملف على Google Drive *</label>
+                  <input type="url" id="fileDriveUrl" placeholder="https://drive.google.com/file/d/.../view">
+                  <small class="help-text">تأكد من ضبط صلاحية الرابط في Drive إلى "أي شخص لديه الرابط يمكنه العرض".</small>
+                </div>
+                <div class="form-actions full-width">
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-upload"></i> حفظ ورفع الملف</button>
+                </div>
+              </form>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr><th>العنوان</th><th>المادة</th><th>التصنيف</th><th>تاريخ الرفع</th><th>إجراءات</th></tr>
+                </thead>
+                <tbody id="adminFilesTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- إدارة الفيديوهات -->
+          <div id="admintab-videos" class="admintab-panel hidden">
+            <div class="admin-card">
+              <h4 id="videoFormTitle">إضافة رابط فيديو جديد</h4>
+              <form id="adminVideoForm" onsubmit="handleSaveVideo(event)" class="grid-form">
+                <input type="hidden" id="vidEditId">
+                <div class="form-group">
+                  <label>المادة *</label>
+                  <select id="vidSubjectId" required></select>
+                </div>
+                <div class="form-group">
+                  <label>التصنيف *</label>
+                  <select id="vidCategory" required>
+                    <option value="محاضرات">محاضرات</option>
+                    <option value="سكاشن">سكاشن</option>
+                    <option value="كورسات">كورسات</option>
+                  </select>
+                </div>
+                <div class="form-group full-width">
+                  <label>عنوان الفيديو *</label>
+                  <input type="text" id="vidTitle" required placeholder="مثال: شرح المحاضرة الأولى كامل">
+                </div>
+                <div class="form-group full-width">
+                  <label>رابط الفيديو *</label>
+                  <input type="url" id="vidUrl" required placeholder="https://www.youtube.com/watch?v=...">
+                </div>
+                <div class="form-actions full-width">
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ الفيديو</button>
+                  <button type="button" class="btn btn-outline hidden" id="cancelVidEditBtn" onclick="resetVideoForm()">إلغاء التعديل</button>
+                </div>
+              </form>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr><th>العنوان</th><th>المادة</th><th>التصنيف</th><th>الرابط</th><th>إجراءات</th></tr>
+                </thead>
+                <tbody id="adminVideosTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- إدارة المستخدمين -->
+          <div id="admintab-users" class="admintab-panel hidden">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr><th>الاسم</th><th>البريد الإلكتروني</th><th>الصلاحية</th><th>الحالة</th><th>إجراءات</th></tr>
+                </thead>
+                <tbody id="adminUsersTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <nav class="mobile-bottom-nav">
+      <button class="mobile-nav-item active" data-page="home" onclick="navigateTo('home')">
+        <i class="fa-solid fa-house"></i><span>الرئيسية</span>
+      </button>
+      <button class="mobile-nav-item" data-page="schedule" onclick="navigateTo('schedule')">
+        <i class="fa-solid fa-calendar-days"></i><span>الجدول</span>
+      </button>
+      <button class="mobile-nav-item" data-page="subjects" onclick="navigateTo('subjects')">
+        <i class="fa-solid fa-book-open"></i><span>المواد</span>
+      </button>
+      <button class="mobile-nav-item admin-only hidden" data-page="admin" onclick="navigateTo('admin')">
+        <i class="fa-solid fa-screwdriver-wrench"></i><span>الأدمن</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- نافذة المعاينة -->
+  <div id="mediaModal" class="modal-overlay hidden" onclick="closeMediaModal()">
+    <div class="modal-container" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h4 id="mediaModalTitle">معاينة</h4>
+        <div class="modal-header-actions">
+          <a id="mediaExternalLink" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
+            <i class="fa-solid fa-up-right-from-square"></i> فتح في نافذة جديدة
+          </a>
+          <button class="icon-btn" onclick="closeMediaModal()"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+      </div>
+      <div class="modal-body" id="mediaModalBody"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
