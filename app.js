@@ -1,5 +1,23 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbweDiY7uinVooKWMujU-5MoOqJy8ZK06cxNHZ28LGw0mZd-AQDmVKY084gPZBWPSliU/exec';
-const CACHE_STORAGE_KEY = 'epse_app_cache_v3';
+const CACHE_STORAGE_KEY = 'epse_app_cache_v4';
+
+/* ============================================================================
+ * لائحة مادة (16) — نظام الساعات المعتمدة (كلية الهندسة جامعة طنطا)
+ * ============================================================================ */
+const GRADE_SCALE = [
+  { grade: 'A+', points: 4.0, minPct: 97, rangeText: '97% فأكثر', label: 'امتياز مرتفع' },
+  { grade: 'A',  points: 4.0, minPct: 93, rangeText: '93% إلى أقل من 97%', label: 'امتياز' },
+  { grade: 'A-', points: 3.7, minPct: 89, rangeText: '89% إلى أقل من 93%', label: 'امتياز منخفض' },
+  { grade: 'B+', points: 3.3, minPct: 84, rangeText: '84% إلى أقل من 89%', label: 'جيد جداً مرتفع' },
+  { grade: 'B',  points: 3.0, minPct: 80, rangeText: '80% إلى أقل من 84%', label: 'جيد جداً' },
+  { grade: 'B-', points: 2.7, minPct: 76, rangeText: '76% إلى أقل من 80%', label: 'جيد جداً منخفض' },
+  { grade: 'C+', points: 2.3, minPct: 73, rangeText: '73% إلى أقل من 76%', label: 'جيد مرتفع' },
+  { grade: 'C',  points: 2.0, minPct: 70, rangeText: '70% إلى أقل من 73%', label: 'جيد' },
+  { grade: 'C-', points: 1.7, minPct: 67, rangeText: '67% إلى أقل من 70%', label: 'جيد منخفض' },
+  { grade: 'D+', points: 1.3, minPct: 64, rangeText: '64% إلى أقل من 67%', label: 'مقبول مرتفع' },
+  { grade: 'D',  points: 1.0, minPct: 60, rangeText: '60% إلى أقل من 64%', label: 'مقبول' },
+  { grade: 'F',  points: 0.0, minPct: 0,  rangeText: 'أقل من 60%', label: 'راسب' }
+];
 
 const APP_STATE = {
   token: localStorage.getItem('uni_session_token') || '',
@@ -10,9 +28,13 @@ const APP_STATE = {
   videos: [],
   resources: [],
   software: [],
-  notifications: [],
   progressSet: new Set(),
   users: [],
+  studentProfile: {
+    selectedSubjects: [],
+    semesters: []
+  },
+  scopeMode: 'mine', // 'mine' = موادي المختارة | 'all' = كل مواد الدفعة
   currentPage: 'home',
   selectedSubjectId: null,
   selectedAlarmEvent: null,
@@ -51,6 +73,8 @@ async function callApi(action, payload = {}) {
  * ============================================================================ */
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
+  renderRegulationRefTable();
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -66,9 +90,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   if (APP_STATE.token) {
-    // 1) العرض الفوري من الكاش المحلي في أقل من 50 مللي ثانية
     const hydrated = hydrateFromLocalCache();
-    // 2) تحديث صامت من السيرفر في الخلفية (أو مع لودر لو أول مرة بدون كاش)
     loadAppData(!hydrated);
   } else {
     showAuthScreen();
@@ -99,9 +121,19 @@ function saveToLocalCache(data) {
   } catch (e) {}
 }
 
+function persistCurrentStateToCache() {
+  try {
+    const raw = localStorage.getItem(CACHE_STORAGE_KEY);
+    if (!raw) return;
+    const cached = JSON.parse(raw);
+    cached.studentProfile = APP_STATE.studentProfile;
+    localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(cached));
+  } catch (e) {}
+}
+
 function handleInitialHashRoute() {
   const hash = (window.location.hash || '').replace('#', '').trim();
-  if (['home', 'schedule', 'subjects', 'hub', 'admin'].includes(hash)) {
+  if (['home', 'portal', 'schedule', 'subjects', 'hub', 'admin'].includes(hash)) {
     navigateTo(hash);
   }
 }
@@ -112,17 +144,17 @@ function setSyncState(syncing) {
   const txt = document.getElementById('syncStatusText');
   if (btn) btn.classList.toggle('spinning', syncing);
   if (dot) dot.classList.toggle('syncing', syncing);
-  if (txt) txt.textContent = syncing ? 'جاري المزامنة في الخلفية...' : 'البيانات محدثة';
+  if (txt) txt.textContent = syncing ? 'جاري المزامنة...' : 'متصل ومحدّث';
 }
 
 function initTheme() {
-  const saved = localStorage.getItem('uni_theme') || 'light';
+  const saved = localStorage.getItem('uni_theme') || 'dark';
   document.documentElement.setAttribute('data-theme', saved);
   updateThemeIcon(saved);
 }
 
 function toggleTheme() {
-  const current = document.documentElement.getAttribute('data-theme') || 'light';
+  const current = document.documentElement.getAttribute('data-theme') || 'dark';
   const next = current === 'dark' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', next);
   localStorage.setItem('uni_theme', next);
@@ -136,6 +168,65 @@ function updateThemeIcon(theme) {
       ? '<i class="fa-solid fa-sun"></i>'
       : '<i class="fa-solid fa-moon"></i>';
   }
+}
+
+/* ============================================================================
+ * مساعدات الصلاحيات (Super Admin / Subject Admin / Courses / Selected Subjects)
+ * ============================================================================ */
+function isUserAdmin() {
+  return !!(APP_STATE.user && (APP_STATE.user.isAdmin || APP_STATE.user.role === 'Admin'));
+}
+
+function isUserSuperAdmin() {
+  return !!(APP_STATE.user && APP_STATE.user.isSuperAdmin);
+}
+
+function canUserViewCourses() {
+  return !!(APP_STATE.user && (APP_STATE.user.isSuperAdmin || APP_STATE.user.canViewCourses));
+}
+
+function getManageableSubjects() {
+  if (!isUserAdmin()) return [];
+  if (isUserSuperAdmin()) return APP_STATE.subjects;
+  const allowed = APP_STATE.user.adminSubjects || [];
+  return APP_STATE.subjects.filter(s => allowed.includes(s.ID));
+}
+
+function canManageSubject(subjectId) {
+  if (!isUserAdmin()) return false;
+  if (isUserSuperAdmin()) return true;
+  return (APP_STATE.user.adminSubjects || []).includes(subjectId);
+}
+
+function getEffectiveSelectedSubjectIds() {
+  const validIds = new Set(APP_STATE.subjects.map(s => s.ID));
+  return (APP_STATE.studentProfile.selectedSubjects || []).filter(id => validIds.has(id));
+}
+
+function getVisibleSubjectsForUser(forceAll = false) {
+  const selected = getEffectiveSelectedSubjectIds();
+  if (forceAll || APP_STATE.scopeMode === 'all' || selected.length === 0) {
+    return APP_STATE.subjects;
+  }
+  return APP_STATE.subjects.filter(s => selected.includes(s.ID));
+}
+
+function getVisibleEventsForUser(forceAll = false) {
+  const selected = getEffectiveSelectedSubjectIds();
+  if (forceAll || APP_STATE.scopeMode === 'all' || selected.length === 0) {
+    return APP_STATE.events;
+  }
+  return APP_STATE.events.filter(ev => selected.includes(ev.SubjectID));
+}
+
+function setGlobalScopeMode(mode) {
+  APP_STATE.scopeMode = mode;
+  document.querySelectorAll('.scope-opt').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.scope === mode);
+  });
+  populateFilterSubjectDropdown();
+  renderSchedulePage();
+  renderSubjectsPage();
 }
 
 /* ============================================================================
@@ -236,9 +327,7 @@ function formatRemainingArabic(ms) {
   const hours = Math.floor(ms / 3600000);
   const days = Math.floor(hours / 24);
   const remHours = hours % 24;
-  if (days >= 1) {
-    return `${days} يوم و ${remHours} ساعة`;
-  }
+  if (days >= 1) return `${days} يوم و ${remHours} ساعة`;
   const mins = Math.floor((ms % 3600000) / 60000);
   return hours > 0 ? `${hours} ساعة و ${mins} دقيقة` : `${mins} دقيقة`;
 }
@@ -274,7 +363,6 @@ function openAlarmModal(eventId) {
     `<div>${escapeHtml(ev.DayName || '')} ${escapeHtml(ev.Date)} | الساعة ${escapeHtml(formatArabicTime(ev.Time))}</div>` +
     (ev.ExamScope ? `<div style="margin-top:4px;color:var(--accent);font-weight:700;">المقرر: ${escapeHtml(ev.ExamScope)}</div>` : '');
 
-  // اقتراح وقت المنبه (ساعتين قبل الموعد أو 07:30 صباحاً)
   let suggested = '07:30';
   if (ev.Time && ev.Time.includes(':')) {
     const p = ev.Time.split(':');
@@ -295,8 +383,7 @@ function triggerPhoneAlarm() {
   if (!ev) return;
   const timeVal = document.getElementById('alarmTimeInput').value || '07:30';
   const [hh, mm] = timeVal.split(':').map(Number);
-  const subName = getSubjectName(ev.SubjectID);
-  const label = `${ev.Type} - ${subName}`;
+  const label = `${ev.Type} - ${getSubjectName(ev.SubjectID)}`;
 
   if (window.AndroidApp && typeof window.AndroidApp.setPhoneAlarm === 'function') {
     window.AndroidApp.setPhoneAlarm(hh, mm, label);
@@ -315,21 +402,18 @@ function triggerAppNotificationReminder() {
   const timeVal = document.getElementById('alarmTimeInput').value || '07:30';
   const [hh, mm] = timeVal.split(':').map(Number);
 
-  // ضبط التذكير في يوم الحدث (أو قبله بساعتين) عند الوقت المحدد
   const triggerDt = new Date(evDate.getFullYear(), evDate.getMonth(), evDate.getDate(), hh, mm, 0);
-  if (triggerDt.getTime() <= Date.now()) {
-    triggerDt.setTime(Date.now() + 60 * 1000); // بعد دقيقة واحدة للاختبار إذا كان الوقت قد فات
-  }
+  if (triggerDt.getTime() <= Date.now()) triggerDt.setTime(Date.now() + 60 * 1000);
 
   const title = `⏰ تذكير: ${ev.Type} — ${subName}`;
   const body = ev.Type === 'تسليم تقرير'
-    ? `هل خلّصت التقرير ده ولا لسه؟ موعد التسليم ${ev.Date} الساعة ${formatArabicTime(ev.Time)}. ${ev.ExamScope || ''}`
+    ? `انت عملت التقرير ده ولا لسه؟ موعد التسليم ${ev.Date} الساعة ${formatArabicTime(ev.Time)}. ${ev.ExamScope || ''}`
     : `استعد! موعد ${ev.Type} يوم ${ev.DayName || ''} ${ev.Date} الساعة ${formatArabicTime(ev.Time)}. ${ev.ExamScope || ''}`;
 
   if (window.AndroidApp && typeof window.AndroidApp.scheduleEventReminder === 'function') {
     window.AndroidApp.scheduleEventReminder(ev.ID, title, body, triggerDt.getTime());
     closeAlarmModal();
-    showToast('تم جدولة تذكير التطبيق! عند الضغط عليه سيفتح تطبيق المنصة مباشرة.', 'success');
+    showToast('تم جدولة تذكير التطبيق بنجاح!', 'success');
   } else {
     showToast('للحصول على إشعارات وتذكيرات الهاتف افتح المنصة من تطبيق الأندرويد.', 'info');
   }
@@ -463,7 +547,7 @@ function handleLogout() {
 }
 
 /* ============================================================================
- * تحميل البيانات وتحديث الواجهة (بدون تعطيل المستخدم)
+ * تحميل البيانات وتحديث الواجهة
  * ============================================================================ */
 function applyAppDataToState(res) {
   APP_STATE.user = res.user;
@@ -473,9 +557,16 @@ function applyAppDataToState(res) {
   APP_STATE.videos = res.videos || [];
   APP_STATE.resources = res.resources || [];
   APP_STATE.software = res.software || [];
-  APP_STATE.notifications = res.notifications || [];
   APP_STATE.users = res.users || [];
   APP_STATE.progressSet = new Set((res.progress || []).map(p => p.ItemType + ':' + p.ItemID));
+
+  const prof = res.studentProfile || { selectedSubjects: [], semesters: [] };
+  APP_STATE.studentProfile = {
+    selectedSubjects: Array.isArray(prof.selectedSubjects) ? prof.selectedSubjects : [],
+    semesters: Array.isArray(prof.semesters) && prof.semesters.length > 0
+      ? prof.semesters
+      : [{ id: 'sem_1', name: 'الفصل الدراسي الأول', courses: [] }]
+  };
 
   setupUserShell();
   populateSubjectDropdowns();
@@ -521,18 +612,43 @@ function refreshData(manual = false) {
 function setupUserShell() {
   const u = APP_STATE.user;
   const initial = (u.name || 'م').trim().charAt(0);
-  const roleLabel = u.role === 'Admin' ? 'مسؤول المنصة' : 'طالب';
+  const isAdmin = isUserAdmin();
+  const isSuper = isUserSuperAdmin();
+  const canCourses = canUserViewCourses();
+
+  let roleLabel = 'طالب جامعي';
+  if (isSuper) roleLabel = 'مسؤول عام';
+  else if (isAdmin) roleLabel = 'أدمن مواد محددة';
 
   document.getElementById('topbarUserName').textContent = u.name;
   document.getElementById('topbarUserRole').textContent = roleLabel;
   document.getElementById('topbarAvatar').textContent = initial;
   document.getElementById('dropdownUserName').textContent = u.name;
   document.getElementById('dropdownUserEmail').textContent = u.email;
+  document.getElementById('portalStudentName').textContent = u.name;
 
-  const isAdmin = u.role === 'Admin';
+  // إظهار لوحة الأدمن للـ Super Admin و Subject Admin
   document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !isAdmin));
+  // إخفاء تبويبات الـ Super Admin عن أدمن المواد المحددة
+  document.querySelectorAll('.super-admin-only').forEach(el => el.classList.toggle('hidden', !isSuper));
 
-  if (isAdmin) {
+  // إخفاء خيارات الكورسات من الفلاتر والقوائم لمن ليس له صلاحية الكورسات
+  document.querySelectorAll('.course-option').forEach(opt => {
+    opt.disabled = !canCourses;
+    opt.hidden = !canCourses;
+  });
+
+  // بانر توضيحي لأدمن المواد المحددة
+  const subAdminBanner = document.getElementById('subjectAdminBanner');
+  if (isAdmin && !isSuper) {
+    const names = getManageableSubjects().map(s => `<span class="perm-sub-tag">${escapeHtml(s.Name)}</span>`).join('');
+    subAdminBanner.innerHTML = `<i class="fa-solid fa-user-shield" style="color:var(--primary)"></i> <span>صلاحيتك الحالية: <strong>أدمن على مواد محددة</strong></span> <div class="perm-sub-tags">${names || 'لم يتم تحديد مواد بعد'}</div>`;
+    subAdminBanner.classList.remove('hidden');
+  } else {
+    subAdminBanner.classList.add('hidden');
+  }
+
+  if (isSuper) {
     const pendingCount = APP_STATE.users.filter(usr => usr.Status === 'Pending').length;
     ['pendingBadgeSidebar', 'pendingBadgeTab'].forEach(id => {
       const b = document.getElementById(id);
@@ -545,12 +661,22 @@ function setupUserShell() {
 }
 
 function navigateTo(page) {
-  if (page === 'admin' && (!APP_STATE.user || APP_STATE.user.role !== 'Admin')) return;
+  if (page === 'admin' && !isUserAdmin()) return;
   APP_STATE.currentPage = page;
 
   document.querySelectorAll('.page-section').forEach(sec => sec.classList.add('hidden'));
   const target = document.getElementById('page-' + page);
   if (target) target.classList.remove('hidden');
+
+  if (page === 'admin') {
+    // إذا كان أدمن مواد محددة، نفتح له تبويب المواعيد افتراضياً بدلاً من تبويب المواد
+    const activeTab = document.querySelector('.admin-tabs .inner-tab.active');
+    if (!isUserSuperAdmin() && (!activeTab || activeTab.classList.contains('super-admin-only'))) {
+      switchAdminTab('events');
+    } else if (isUserSuperAdmin() && !activeTab) {
+      switchAdminTab('subjects');
+    }
+  }
 
   const navPage = page === 'subject-detail' ? 'subjects' : page;
   document.querySelectorAll('.nav-item, .mobile-nav-item').forEach(btn => {
@@ -559,10 +685,11 @@ function navigateTo(page) {
 
   const titles = {
     home: 'الصفحة الرئيسية',
+    portal: 'صفحتي الدراسية والـ GPA',
     schedule: 'جدول المواعيد والامتحانات',
     subjects: 'المواد الدراسية والمكتبة',
     'subject-detail': 'تفاصيل المادة الدراسية',
-    hub: 'البرامج الهندسية والمصادر الخارجية',
+    hub: 'البرامج الهندسية والمصادر',
     admin: 'لوحة تحكم الأدمن'
   };
   document.getElementById('pageTitle').textContent = titles[page] || 'منصة هندسة الطاقة والنظم الكهربية';
@@ -572,19 +699,529 @@ function navigateTo(page) {
 function renderAllViews() {
   renderUrgentBanner();
   renderHomePage();
+  renderPortalPage();
   renderSchedulePage();
   renderSubjectsPage();
   renderHubPage();
   if (APP_STATE.currentPage === 'subject-detail' && APP_STATE.selectedSubjectId) {
     renderSubjectDetail(APP_STATE.selectedSubjectId);
   }
-  if (APP_STATE.user && APP_STATE.user.role === 'Admin') {
+  if (isUserAdmin()) {
     renderAdminTables();
   }
 }
 
 /* ============================================================================
- * عرض المواعيد كجدول احترافي (اليوم | الوقت | المادة | النوع | المقرر | المنبه والإنجاز)
+ * محرك حساب التقديرات والـ GPA التراكمي بدقة 100% وفق مادة (16)
+ * ============================================================================ */
+function gradeInfoFromPercent(pct) {
+  const num = Number(pct);
+  if (isNaN(num)) return GRADE_SCALE[GRADE_SCALE.length - 1];
+  for (const item of GRADE_SCALE) {
+    if (num >= item.minPct) return item;
+  }
+  return GRADE_SCALE[GRADE_SCALE.length - 1];
+}
+
+function gradeInfoFromSymbol(sym) {
+  return GRADE_SCALE.find(g => g.grade === sym) || GRADE_SCALE[GRADE_SCALE.length - 1];
+}
+
+function getStandingFromGpa(gpa) {
+  if (gpa >= 3.7) return { text: 'امتياز', color: '#10b981' };
+  if (gpa >= 3.0) return { text: 'جيد جداً', color: '#3b82f6' };
+  if (gpa >= 2.3) return { text: 'جيد', color: '#f59e0b' };
+  if (gpa >= 2.0) return { text: 'مقبول', color: '#fb923c' };
+  if (gpa > 0)    return { text: 'إنذار أكاديمي', color: '#ef4444' };
+  return { text: 'لم يُحسب بعد', color: '#94a3b8' };
+}
+
+function computeTranscriptSummary() {
+  const semesters = APP_STATE.studentProfile.semesters || [];
+  let cumHours = 0;
+  let cumPassedHours = 0;
+  let cumPoints = 0;
+
+  const semStats = semesters.map(sem => {
+    let sHours = 0;
+    let sPassed = 0;
+    let sPoints = 0;
+    const rows = (sem.courses || []).map(c => {
+      const hrs = Math.max(0, Number(c.hours) || 0);
+      const info = gradeInfoFromSymbol(c.grade || 'A');
+      const coursePoints = Number((hrs * info.points).toFixed(2));
+      if (hrs > 0) {
+        sHours += hrs;
+        sPoints += coursePoints;
+        if (info.points > 0) sPassed += hrs;
+      }
+      return {
+        name: c.name || '',
+        hours: hrs,
+        percent: c.percent !== undefined && c.percent !== '' ? c.percent : '',
+        grade: info.grade,
+        unitPoints: info.points,
+        coursePoints: coursePoints
+      };
+    });
+
+    const semGpa = sHours > 0 ? (sPoints / sHours) : 0;
+    cumHours += sHours;
+    cumPassedHours += sPassed;
+    cumPoints += sPoints;
+
+    return {
+      id: sem.id,
+      name: sem.name || 'فصل دراسي',
+      rows,
+      totalHours: sHours,
+      passedHours: sPassed,
+      totalPoints: Number(sPoints.toFixed(2)),
+      gpa: semGpa
+    };
+  });
+
+  const cumGpa = cumHours > 0 ? (cumPoints / cumHours) : 0;
+  return {
+    semesters: semStats,
+    totalHours: cumHours,
+    passedHours: cumPassedHours,
+    totalPoints: Number(cumPoints.toFixed(2)),
+    cgpa: cumGpa,
+    standing: getStandingFromGpa(cumGpa)
+  };
+}
+
+function renderRegulationRefTable() {
+  const tbody = document.getElementById('regulationRefTbody');
+  if (!tbody) return;
+  tbody.innerHTML = GRADE_SCALE.map(g => `
+    <tr>
+      <td><strong style="font-size:0.95rem;color:var(--primary);">${g.grade}</strong></td>
+      <td><strong>${g.points.toFixed(1)}</strong></td>
+      <td>${g.rangeText}</td>
+      <td>${g.label}</td>
+    </tr>`).join('');
+}
+
+/* ============================================================================
+ * صفحتي الدراسية (اختيار المواد + جدولي + حاسبة التقديرات + التقرير التراكمي)
+ * ============================================================================ */
+function switchPortalTab(tabName) {
+  document.querySelectorAll('.portal-tabs .inner-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.portaltab === tabName));
+  document.querySelectorAll('.portaltab-panel').forEach(p => p.classList.add('hidden'));
+  document.getElementById('portaltab-' + tabName).classList.remove('hidden');
+  if (tabName === 'report') renderCumulativeReport();
+}
+
+function renderPortalPage() {
+  const summary = computeTranscriptSummary();
+  const selectedIds = getEffectiveSelectedSubjectIds();
+
+  // تحديث مؤشرات الـ GPA في كل المنصة (الشريط الجانبي + الرئيسية + صفحتي)
+  const cgpaText = summary.cgpa.toFixed(2);
+  document.getElementById('portalSelectedCount').textContent = selectedIds.length || APP_STATE.subjects.length;
+  document.getElementById('portalTotalHours').textContent = summary.totalHours;
+  document.getElementById('portalPassedHours').textContent = summary.passedHours;
+  document.getElementById('portalTotalPoints').textContent = summary.totalPoints.toFixed(1);
+  document.getElementById('portalGpaNumber').textContent = cgpaText;
+  document.getElementById('portalGpaStanding').textContent = summary.standing.text;
+  document.getElementById('toolbarCgpaVal').textContent = cgpaText;
+  document.getElementById('statHomeGpa').textContent = cgpaText;
+  document.getElementById('sidebarGpaValue').textContent = cgpaText;
+  document.getElementById('sidebarGpaGrade').textContent = summary.standing.text;
+
+  // تحديث الدائرة المتحركة SVG (المحيط = 2 * pi * 50 = 314.16)
+  const ring = document.getElementById('portalGpaRing');
+  if (ring) {
+    const pct = Math.min(1, Math.max(0, summary.cgpa / 4.0));
+    ring.style.strokeDashoffset = (314.16 * (1 - pct)).toFixed(2);
+    ring.style.stroke = summary.standing.color;
+  }
+
+  renderMySubjectsPicker();
+  renderPortalMySchedule();
+  renderSemestersEditor();
+  renderCumulativeReport();
+}
+
+function renderMySubjectsPicker() {
+  const grid = document.getElementById('mySubjectsPickerGrid');
+  if (!APP_STATE.subjects.length) {
+    grid.innerHTML = '<div class="empty-state full-width"><p>لا توجد مواد مسجلة على المنصة بعد.</p></div>';
+    return;
+  }
+  const selectedSet = new Set(APP_STATE.studentProfile.selectedSubjects || []);
+  grid.innerHTML = APP_STATE.subjects.map(sub => {
+    const isSel = selectedSet.has(sub.ID);
+    return `
+      <label class="picker-card ${isSel ? 'selected' : ''}" onclick="setTimeout(syncPickerVisuals, 0)">
+        <input type="checkbox" class="my-sub-checkbox" value="${sub.ID}" ${isSel ? 'checked' : ''}>
+        <div class="picker-card-text">
+          <strong>${escapeHtml(sub.Name)}</strong>
+          ${sub.Code ? `<small>${escapeHtml(sub.Code)}</small>` : ''}
+        </div>
+      </label>`;
+  }).join('');
+}
+
+function syncPickerVisuals() {
+  document.querySelectorAll('.my-sub-checkbox').forEach(cb => {
+    const card = cb.closest('.picker-card');
+    if (card) card.classList.toggle('selected', cb.checked);
+  });
+}
+
+function selectAllMySubjects(checked) {
+  document.querySelectorAll('.my-sub-checkbox').forEach(cb => { cb.checked = checked; });
+  syncPickerVisuals();
+}
+
+async function saveMySelectedSubjects() {
+  const chosen = Array.from(document.querySelectorAll('.my-sub-checkbox:checked')).map(cb => cb.value);
+  APP_STATE.studentProfile.selectedSubjects = chosen;
+  persistCurrentStateToCache();
+
+  // تحديث فوري لكل الصفحات بناءً على المواد المختارة
+  populateFilterSubjectDropdown();
+  renderAllViews();
+
+  showLoader('جاري حفظ موادك المسجلة...');
+  try {
+    const res = await callApi('saveStudentProfile', { selectedSubjects: chosen });
+    hideLoader();
+    showToast(res.success ? `تم حفظ (${chosen.length}) مادة في صفحتك الدراسية بنجاح!` : res.message, res.success ? 'success' : 'error');
+  } catch (err) {
+    hideLoader();
+    showToast('تم الحفظ محلياً، وتعذر الحفظ السحابي: ' + err.message, 'error');
+  }
+}
+
+function renderPortalMySchedule() {
+  const selected = getEffectiveSelectedSubjectIds();
+  const baseEvents = selected.length > 0
+    ? APP_STATE.events.filter(ev => selected.includes(ev.SubjectID))
+    : APP_STATE.events;
+
+  const now = Date.now();
+  const upcoming = baseEvents
+    .map(ev => ({ ...ev, _dt: parseEventDateTime(ev.Date, ev.Time) }))
+    .filter(ev => ev._dt.getTime() >= now - 3600000)
+    .sort((a, b) => a._dt - b._dt);
+
+  document.getElementById('portalMyScheduleTable').innerHTML = renderEventsTableHtml(upcoming, {
+    emptyText: selected.length > 0
+      ? 'لا توجد مواعيد قادمة لموادك المختارة حالياً.'
+      : 'اختر موادك من الأعلى ليظهر لك جدولك الشخصي المنظم هنا.'
+  });
+}
+
+/* --- محرر الفصول وتقديرات المواد --- */
+function renderSemestersEditor() {
+  const container = document.getElementById('semestersContainer');
+  const summary = computeTranscriptSummary();
+  const gradeOptions = GRADE_SCALE.map(g => `<option value="${g.grade}">${g.grade} (${g.points.toFixed(1)})</option>`).join('');
+
+  container.innerHTML = summary.semesters.map((sem, sIdx) => `
+    <div class="semester-card">
+      <div class="semester-header">
+        <input type="text" class="semester-title-input" value="${escapeHtml(sem.name)}"
+          onchange="updateSemesterName(${sIdx}, this.value)" placeholder="اسم الفصل الدراسي">
+        <div class="semester-actions">
+          <button class="btn btn-outline btn-xs" onclick="importMySubjectsIntoSemester(${sIdx})">
+            <i class="fa-solid fa-file-import"></i> استيراد موادي المسجلة
+          </button>
+          <button class="btn btn-primary btn-xs" onclick="addCourseToSemester(${sIdx})">
+            <i class="fa-solid fa-plus"></i> إضافة مقرر
+          </button>
+          ${summary.semesters.length > 1 ? `
+          <button class="btn btn-danger btn-xs" onclick="removeSemester(${sIdx})" title="حذف الفصل">
+            <i class="fa-solid fa-trash"></i>
+          </button>` : ''}
+        </div>
+      </div>
+
+      <div class="schedule-table-wrap">
+        <table class="gpa-edit-table">
+          <thead>
+            <tr>
+              <th style="min-width:190px;">المقرر الدراسي</th>
+              <th>الساعات المعتمدة</th>
+              <th>النسبة المئوية (%)</th>
+              <th>التقدير (مادة 16)</th>
+              <th>نقطة التقدير</th>
+              <th>نقاط المقرر (الساعات×النقطة)</th>
+              <th>حذف</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sem.rows.length === 0 ? `
+              <tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">
+                اضغط "استيراد موادي المسجلة" أو "إضافة مقرر" لبدء حساب معدل هذا الفصل.
+              </td></tr>
+            ` : sem.rows.map((c, cIdx) => `
+              <tr>
+                <td>
+                  <input type="text" class="gpa-input" value="${escapeHtml(c.name)}"
+                    placeholder="اسم المادة..." onchange="updateCourseField(${sIdx}, ${cIdx}, 'name', this.value)">
+                </td>
+                <td>
+                  <input type="number" class="gpa-input narrow" min="0" max="12" step="0.5" value="${c.hours}"
+                    onchange="updateCourseField(${sIdx}, ${cIdx}, 'hours', this.value)">
+                </td>
+                <td>
+                  <input type="number" class="gpa-input narrow" min="0" max="100" step="0.5" value="${c.percent}"
+                    placeholder="مثال 88" onchange="updateCoursePercent(${sIdx}, ${cIdx}, this.value)">
+                </td>
+                <td>
+                  <select class="gpa-input" style="min-width:115px;" onchange="updateCourseGrade(${sIdx}, ${cIdx}, this.value)">
+                    ${GRADE_SCALE.map(g => `<option value="${g.grade}" ${g.grade === c.grade ? 'selected' : ''}>${g.grade} (${g.points.toFixed(1)})</option>`).join('')}
+                  </select>
+                </td>
+                <td><strong>${c.unitPoints.toFixed(1)}</strong></td>
+                <td><span class="gpa-points-pill">${c.coursePoints.toFixed(2)}</span></td>
+                <td>
+                  <button class="btn btn-danger btn-xs" onclick="removeCourseFromSemester(${sIdx}, ${cIdx})">
+                    <i class="fa-solid fa-xmark"></i>
+                  </button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="semester-footer">
+        <div class="semester-summary-stats">
+          <span>إجمالي الساعات: <strong>${sem.totalHours}</strong></span>
+          <span>إجمالي نقاط الفصل: <strong>${sem.totalPoints.toFixed(2)}</strong></span>
+        </div>
+        <div class="semester-gpa-pill">
+          المعدل الفصلي (Semester GPA): ${sem.gpa.toFixed(2)}
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function addSemesterBlock() {
+  const count = APP_STATE.studentProfile.semesters.length + 1;
+  const names = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'];
+  const label = names[count - 1] ? `الفصل الدراسي ${names[count - 1]}` : `الفصل الدراسي ${count}`;
+  APP_STATE.studentProfile.semesters.push({ id: 'sem_' + Date.now(), name: label, courses: [] });
+  persistCurrentStateToCache();
+  renderPortalPage();
+}
+
+function removeSemester(sIdx) {
+  if (!confirm('هل تريد حذف هذا الفصل الدراسي من حاسبة الـ GPA؟')) return;
+  APP_STATE.studentProfile.semesters.splice(sIdx, 1);
+  persistCurrentStateToCache();
+  renderPortalPage();
+}
+
+function updateSemesterName(sIdx, val) {
+  APP_STATE.studentProfile.semesters[sIdx].name = val;
+  persistCurrentStateToCache();
+  renderCumulativeReport();
+}
+
+function addCourseToSemester(sIdx) {
+  APP_STATE.studentProfile.semesters[sIdx].courses.push({
+    name: '',
+    hours: 3,
+    percent: '',
+    grade: 'A'
+  });
+  persistCurrentStateToCache();
+  renderPortalPage();
+}
+
+function importMySubjectsIntoSemester(sIdx) {
+  const subs = getVisibleSubjectsForUser(false);
+  if (!subs.length) return showToast('لا توجد مواد مسجلة للاستيراد.', 'info');
+  const sem = APP_STATE.studentProfile.semesters[sIdx];
+  const existingNames = new Set((sem.courses || []).map(c => c.name));
+  let added = 0;
+  subs.forEach(s => {
+    if (!existingNames.has(s.Name)) {
+      sem.courses.push({ name: s.Name, hours: 3, percent: '', grade: 'A' });
+      added++;
+    }
+  });
+  persistCurrentStateToCache();
+  renderPortalPage();
+  showToast(added > 0 ? `تم استيراد ${added} مقرر بنجاح.` : 'جميع موادك مضافة بالفعل لهذا الفصل.', 'success');
+}
+
+function removeCourseFromSemester(sIdx, cIdx) {
+  APP_STATE.studentProfile.semesters[sIdx].courses.splice(cIdx, 1);
+  persistCurrentStateToCache();
+  renderPortalPage();
+}
+
+function updateCourseField(sIdx, cIdx, field, val) {
+  const c = APP_STATE.studentProfile.semesters[sIdx].courses[cIdx];
+  if (!c) return;
+  c[field] = field === 'hours' ? Math.max(0, Number(val) || 0) : val;
+  persistCurrentStateToCache();
+  renderPortalPage();
+}
+
+function updateCoursePercent(sIdx, cIdx, val) {
+  const c = APP_STATE.studentProfile.semesters[sIdx].courses[cIdx];
+  if (!c) return;
+  if (val === '' || val === null) {
+    c.percent = '';
+  } else {
+    const p = Math.max(0, Math.min(100, Number(val)));
+    c.percent = p;
+    c.grade = gradeInfoFromPercent(p).grade;
+  }
+  persistCurrentStateToCache();
+  renderPortalPage();
+}
+
+function updateCourseGrade(sIdx, cIdx, gradeSym) {
+  const c = APP_STATE.studentProfile.semesters[sIdx].courses[cIdx];
+  if (!c) return;
+  c.grade = gradeSym;
+  c.percent = '';
+  persistCurrentStateToCache();
+  renderPortalPage();
+}
+
+async function saveTranscriptToCloud() {
+  persistCurrentStateToCache();
+  showLoader('جاري حفظ سجل التقديرات والتقرير التراكمي...');
+  try {
+    const res = await callApi('saveStudentProfile', {
+      semesters: APP_STATE.studentProfile.semesters
+    });
+    hideLoader();
+    showToast(res.success ? 'تم حفظ التقديرات والـ GPA التراكمي على حسابك بنجاح!' : res.message, res.success ? 'success' : 'error');
+  } catch (err) {
+    hideLoader();
+    showToast('تعذر الحفظ على السيرفر: ' + err.message, 'error');
+  }
+}
+
+/* --- التقرير التراكمي الشامل (مطابق لمعادلات وجداول اللائحة) --- */
+function renderCumulativeReport() {
+  const box = document.getElementById('cumulativeReportSheet');
+  if (!box || !APP_STATE.user) return;
+  const summary = computeTranscriptSummary();
+  const today = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+
+  const semBlocksHtml = summary.semesters.map(sem => {
+    const rowsHtml = sem.rows.length
+      ? sem.rows.map(r => `
+          <tr>
+            <td><strong>${escapeHtml(r.name || '—')}</strong></td>
+            <td style="text-align:center;">${r.hours}</td>
+            <td style="text-align:center;"><strong>${r.grade}</strong>${r.percent !== '' ? ` (${r.percent}%)` : ''}</td>
+            <td style="text-align:center;">${r.unitPoints.toFixed(1)}</td>
+            <td style="text-align:center;"><strong>${r.coursePoints.toFixed(2)}</strong></td>
+          </tr>`).join('')
+      : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);">لا توجد مقررات مسجلة في هذا الفصل.</td></tr>';
+
+    return `
+      <div class="transcript-semester-block">
+        <div class="transcript-sem-title">
+          <span><i class="fa-solid fa-bookmark"></i> سجل التقديرات — ${escapeHtml(sem.name)}</span>
+          <span class="code-pill">المعدل الفصلي (Semester GPA) = ${sem.gpa.toFixed(2)}</span>
+        </div>
+        <div class="schedule-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>(1) المقرر — Course</th>
+                <th style="text-align:center;">(2) الساعات المعتمدة</th>
+                <th style="text-align:center;">(3) التقدير</th>
+                <th style="text-align:center;">(4) نقطة التقدير المكافئة</th>
+                <th style="text-align:center;">(5) نقاط التقدير (2×4)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+              <tr style="background:var(--primary-soft);font-weight:900;">
+                <td>الإجمالي (Total)</td>
+                <td style="text-align:center;">${sem.totalHours}</td>
+                <td></td>
+                <td></td>
+                <td style="text-align:center;">${sem.totalPoints.toFixed(2)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="transcript-formula-box">
+          متوسط نقاط التقدير الفصلي (Semester GPA) = مجموع نقاط الفصل (${sem.totalPoints.toFixed(2)}) ÷ مجموع ساعات الفصل (${sem.totalHours}) = <strong style="color:var(--primary);font-size:1.05rem;">${sem.gpa.toFixed(2)}</strong>
+        </div>
+      </div>`;
+  }).join('');
+
+  const pointsBreakdown = summary.semesters.map(s => s.totalPoints.toFixed(2)).join(' + ') || '0';
+  const hoursBreakdown = summary.semesters.map(s => s.totalHours).join(' + ') || '0';
+
+  box.innerHTML = `
+    <div class="transcript-top">
+      <div class="transcript-brand">
+        <img src="logo.png" alt="شعار البرنامج">
+        <div>
+          <h3>التقرير الأكاديمي التراكمي (Cumulative Transcript)</h3>
+          <p>برنامج هندسة الطاقة والنظم الكهربية — كلية الهندسة جامعة طنطا</p>
+        </div>
+      </div>
+      <div class="transcript-meta">
+        <div>اسم الطالب: <strong>${escapeHtml(APP_STATE.user.name)}</strong></div>
+        <div>البريد: ${escapeHtml(APP_STATE.user.email)}</div>
+        <div>تاريخ التقرير: ${today}</div>
+      </div>
+    </div>
+
+    ${semBlocksHtml}
+
+    <div class="transcript-formula-box" style="border-right-color:var(--accent);">
+      <div><strong>متوسط نقاط التقدير التراكمي (Cumulative GPA):</strong></div>
+      <div style="margin-top:4px;">
+        = (مجموع نقاط جميع المقررات المسجلة) ÷ (مجموع الساعات المعتمدة المسجلة)
+        = (${pointsBreakdown}) ÷ (${hoursBreakdown})
+        = (${summary.totalPoints.toFixed(2)}) ÷ (${summary.totalHours})
+        = <strong style="color:var(--accent);font-size:1.15rem;">${summary.cgpa.toFixed(2)}</strong> (${summary.standing.text})
+      </div>
+    </div>
+
+    <div class="transcript-final-summary">
+      <div class="tfs-item">
+        <span>المعدل التراكمي (Cumulative GPA)</span>
+        <strong>${summary.cgpa.toFixed(2)} / 4.00</strong>
+      </div>
+      <div class="tfs-item">
+        <span>التقدير العام المكافئ</span>
+        <strong>${summary.standing.text}</strong>
+      </div>
+      <div class="tfs-item">
+        <span>إجمالي الساعات المسجلة</span>
+        <strong>${summary.totalHours} ساعة</strong>
+      </div>
+      <div class="tfs-item">
+        <span>الساعات المجتازة (ناجح)</span>
+        <strong>${summary.passedHours} ساعة</strong>
+      </div>
+      <div class="tfs-item">
+        <span>مجموع نقاط الساعات المعتمدة</span>
+        <strong>${summary.totalPoints.toFixed(2)}</strong>
+      </div>
+    </div>`;
+}
+
+function printCumulativeReport() {
+  renderCumulativeReport();
+  window.print();
+}
+
+/* ============================================================================
+ * عرض المواعيد كجدول احترافي
  * ============================================================================ */
 function renderEventsTableHtml(eventsList, options = {}) {
   const hideSubjectCol = !!options.hideSubjectCol;
@@ -667,13 +1304,13 @@ async function toggleEventDone(eventId, isCompleted) {
   if (isCompleted) APP_STATE.progressSet.add(key);
   else APP_STATE.progressSet.delete(key);
 
-  // مزامنة الحالة مع تطبيق الأندرويد لإيقاف تذكير "عملت التقرير ولا لسه؟"
   if (window.AndroidApp && typeof window.AndroidApp.markEventDone === 'function') {
     window.AndroidApp.markEventDone(eventId, isCompleted);
   }
 
   renderHomePage();
   renderSchedulePage();
+  renderPortalMySchedule();
   if (APP_STATE.currentPage === 'subject-detail' && APP_STATE.selectedSubjectId) {
     renderSubjectDetail(APP_STATE.selectedSubjectId);
   }
@@ -687,11 +1324,12 @@ async function toggleEventDone(eventId, isCompleted) {
 }
 
 /* ============================================================================
- * الصفحة الرئيسية والجدول
+ * الصفحة الرئيسية والجدول (مُفلترة تلقائياً حسب المواد المختارة للطالب)
  * ============================================================================ */
-function getSortedUpcomingEvents() {
+function getSortedUpcomingEvents(respectSelection = true) {
   const now = Date.now();
-  return APP_STATE.events
+  const source = respectSelection ? getVisibleEventsForUser(false) : APP_STATE.events;
+  return source
     .map(ev => ({ ...ev, _dt: parseEventDateTime(ev.Date, ev.Time) }))
     .filter(ev => ev._dt.getTime() >= now - 3600000)
     .sort((a, b) => a._dt - b._dt);
@@ -700,7 +1338,7 @@ function getSortedUpcomingEvents() {
 function renderUrgentBanner() {
   const now = Date.now();
   const limit48h = now + (48 * 60 * 60 * 1000);
-  const urgent = getSortedUpcomingEvents().filter(ev =>
+  const urgent = getSortedUpcomingEvents(true).filter(ev =>
     ASSESSMENT_TYPES.includes(ev.Type) &&
     !APP_STATE.progressSet.has('Event:' + ev.ID) &&
     ev._dt.getTime() >= now && ev._dt.getTime() <= limit48h
@@ -719,11 +1357,23 @@ function renderUrgentBanner() {
 
 function renderHomePage() {
   const now = Date.now();
-  const upcoming = getSortedUpcomingEvents();
+  const selectedIds = getEffectiveSelectedSubjectIds();
+  const mySubjects = getVisibleSubjectsForUser(false);
+  const upcoming = getSortedUpcomingEvents(true);
   const nextAssessment = upcoming.find(ev => ASSESSMENT_TYPES.includes(ev.Type) && ev._dt.getTime() > now);
+
   startCountdown(nextAssessment || null);
 
-  // بطاقة سؤال متابعة التقرير القريب داخل الرئيسية
+  // إظهار دعوة اختيار المواد فقط إذا لم يختر الطالب مواده بعد وتوجد مواد
+  const promptEl = document.getElementById('setupSubjectsPrompt');
+  promptEl.classList.toggle('hidden', selectedIds.length > 0 || APP_STATE.subjects.length === 0);
+
+  document.getElementById('statSubjectsLabel').textContent = selectedIds.length > 0 ? 'موادي المسجلة' : 'المواد الدراسية';
+  document.getElementById('homeScheduleSubtitle').textContent = selectedIds.length > 0
+    ? `يعرض مواعيد موادك المختارة فقط (${selectedIds.length} مواد) — يمكنك التعديل من صفحتي الدراسية`
+    : 'مرتبة زمنياً من الأقرب للأبعد مع الجزء المقرر لكل حدث';
+
+  // بطاقة سؤال متابعة التقرير القريب
   const checkinBox = document.getElementById('reportCheckinCard');
   const pendingReport = upcoming.find(ev =>
     ev.Type === 'تسليم تقرير' &&
@@ -751,34 +1401,21 @@ function renderHomePage() {
     checkinBox.classList.add('hidden');
   }
 
-  document.getElementById('statSubjectsCount').textContent = APP_STATE.subjects.length;
+  document.getElementById('statSubjectsCount').textContent = mySubjects.length;
   document.getElementById('statUpcomingCount').textContent = upcoming.length;
-  document.getElementById('statHubCount').textContent = APP_STATE.software.length + APP_STATE.resources.length;
 
-  const totalItems = APP_STATE.files.length + APP_STATE.videos.length;
+  const mySubIdSet = new Set(mySubjects.map(s => s.ID));
+  const myFiles = APP_STATE.files.filter(f => mySubIdSet.has(f.SubjectID));
+  const myVideos = APP_STATE.videos.filter(v => mySubIdSet.has(v.SubjectID));
+  const totalItems = myFiles.length + myVideos.length;
   let completed = 0;
-  APP_STATE.files.forEach(f => { if (APP_STATE.progressSet.has('File:' + f.ID)) completed++; });
-  APP_STATE.videos.forEach(v => { if (APP_STATE.progressSet.has('Video:' + v.ID)) completed++; });
+  myFiles.forEach(f => { if (APP_STATE.progressSet.has('File:' + f.ID)) completed++; });
+  myVideos.forEach(v => { if (APP_STATE.progressSet.has('Video:' + v.ID)) completed++; });
   document.getElementById('statOverallProgress').textContent = (totalItems > 0 ? Math.round((completed / totalItems) * 100) : 0) + '%';
 
   document.getElementById('homeUpcomingList').innerHTML = renderEventsTableHtml(upcoming.slice(0, 12), {
     emptyText: 'لا توجد مواعيد أو امتحانات قادمة حالياً.'
   });
-
-  const notifList = document.getElementById('homeNotificationsList');
-  if (!APP_STATE.notifications.length) {
-    notifList.innerHTML = '<div class="empty-state" style="padding:20px;"><p>لا توجد تحديثات جديدة حالياً.</p></div>';
-  } else {
-    notifList.innerHTML = APP_STATE.notifications.slice(0, 6).map(n => `
-      <div class="notif-row">
-        <div class="notif-row-icon"><i class="fa-solid fa-bell"></i></div>
-        <div class="notif-row-body">
-          <strong>${escapeHtml(n.Title)}</strong>
-          <p>${escapeHtml(n.Body)}</p>
-          <small>${escapeHtml(n.CreatedAt || '')}</small>
-        </div>
-      </div>`).join('');
-  }
 }
 
 function startCountdown(nextEvent) {
@@ -789,7 +1426,7 @@ function startCountdown(nextEvent) {
 
   if (!nextEvent) {
     titleEl.textContent = 'لا توجد اختبارات أو تسليمات قادمة حالياً';
-    metaEl.textContent = 'استغل الوقت في مراجعة المحاضرات والبلاي ليست الإضافية!';
+    metaEl.textContent = 'استغل الوقت في مراجعة المحاضرات وتحديث تقديراتك في صفحتي الدراسية!';
     scopeEl.classList.add('hidden');
     ['cdDays', 'cdHours', 'cdMinutes', 'cdSeconds'].forEach(id => document.getElementById(id).textContent = '00');
     return;
@@ -827,7 +1464,8 @@ function renderSchedulePage() {
   const showPast = document.getElementById('filterShowPast').checked;
   const now = Date.now();
 
-  const filtered = APP_STATE.events
+  const source = getVisibleEventsForUser(false);
+  const filtered = source
     .map(ev => ({ ...ev, _dt: parseEventDateTime(ev.Date, ev.Time) }))
     .filter(ev => {
       if (subFilter !== 'ALL' && ev.SubjectID !== subFilter) return false;
@@ -843,7 +1481,7 @@ function renderSchedulePage() {
 }
 
 /* ============================================================================
- * صفحة البرامج الهندسية والمصادر الخارجية (بلاي ليست + روابط PDF خارجية)
+ * صفحة البرامج الهندسية والمصادر الخارجية
  * ============================================================================ */
 function switchHubTab(tabName) {
   document.querySelectorAll('.hub-tabs .inner-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.hubtab === tabName));
@@ -852,7 +1490,6 @@ function switchHubTab(tabName) {
 }
 
 function renderHubPage() {
-  // 1) البرامج الهندسية
   const swBox = document.getElementById('hubtab-software');
   if (!APP_STATE.software.length) {
     swBox.innerHTML = '<div class="panel-card"><div class="empty-state"><i class="fa-solid fa-microchip"></i><p>لم يتم إضافة برامج هندسية بعد.</p></div></div>';
@@ -883,16 +1520,12 @@ function renderHubPage() {
     }).join('') + '</div>';
   }
 
-  // 2) البلاي ليست والشروحات الإضافية
   const playlists = APP_STATE.resources.filter(r => r.ResourceType !== 'رابط PDF خارجي');
   const plBox = document.getElementById('hubtab-playlists');
-  if (!playlists.length) {
-    plBox.innerHTML = '<div class="panel-card"><div class="empty-state"><i class="fa-brands fa-youtube"></i><p>لم يتم إضافة بلاي ليست أو روابط شرح خارجية بعد.</p></div></div>';
-  } else {
-    plBox.innerHTML = '<div class="hub-grid">' + playlists.map(renderResourceCardHtml).join('') + '</div>';
-  }
+  plBox.innerHTML = playlists.length
+    ? '<div class="hub-grid">' + playlists.map(renderResourceCardHtml).join('') + '</div>'
+    : '<div class="panel-card"><div class="empty-state"><i class="fa-brands fa-youtube"></i><p>لم يتم إضافة بلاي ليست أو روابط شرح خارجية بعد.</p></div></div>';
 
-  // 3) روابط PDF الخارجية (المجمعة من Resources + تصنيف روابط PDF خارجية في Files)
   const extPdfRes = APP_STATE.resources.filter(r => r.ResourceType === 'رابط PDF خارجي');
   const extPdfFiles = APP_STATE.files.filter(f => f.Category === 'روابط PDF خارجية' || (!f.DriveFileID && f.DriveUrl));
   const pdfBox = document.getElementById('hubtab-extpdfs');
@@ -965,12 +1598,13 @@ function calcSubjectProgress(subjectId) {
 
 function renderSubjectsPage() {
   const grid = document.getElementById('subjectsGrid');
-  if (!APP_STATE.subjects.length) {
-    grid.innerHTML = '<div class="empty-state full-width"><i class="fa-solid fa-book-open"></i><p>لم يتم إضافة مواد دراسية بعد.</p></div>';
+  const visibleSubs = getVisibleSubjectsForUser(false);
+  if (!visibleSubs.length) {
+    grid.innerHTML = '<div class="empty-state full-width"><i class="fa-solid fa-book-open"></i><p>لا توجد مواد دراسية مضافة أو مختارة بعد.</p></div>';
     return;
   }
 
-  grid.innerHTML = APP_STATE.subjects.map(sub => {
+  grid.innerHTML = visibleSubs.map(sub => {
     const p = calcSubjectProgress(sub.ID);
     return `
       <div class="subject-card" onclick="openSubjectDetail('${sub.ID}')">
@@ -1008,15 +1642,16 @@ function renderSubjectDetail(subjectId) {
   if (!sub) return;
 
   const p = calcSubjectProgress(subjectId);
+  const canCourses = canUserViewCourses();
   document.getElementById('detailSubjectName').textContent = sub.Name;
   document.getElementById('detailSubjectCode').textContent = sub.Code || 'مادة دراسية';
   document.getElementById('detailSubjectDesc').textContent = sub.Description || '';
   document.getElementById('detailProgressText').textContent = `${p.pct}% (${p.done} من ${p.total})`;
   document.getElementById('detailProgressFill').style.width = p.pct + '%';
 
-  // 1) ملفات PDF (شاملة روابط PDF الخارجية)
+  const allowedFileCats = canCourses ? FILE_CATEGORIES : FILE_CATEGORIES.filter(c => c !== 'كورسات');
   const subFiles = APP_STATE.files.filter(f => f.SubjectID === subjectId);
-  const pdfHtml = FILE_CATEGORIES.map(cat => {
+  const pdfHtml = allowedFileCats.map(cat => {
     const items = subFiles.filter(f => f.Category === cat);
     if (!items.length) return '';
     return `
@@ -1045,9 +1680,9 @@ function renderSubjectDetail(subjectId) {
   }).join('');
   document.getElementById('subtab-pdfs').innerHTML = pdfHtml || '<div class="panel-card"><div class="empty-state"><i class="fa-regular fa-file-pdf"></i><p>لا توجد ملفات PDF مرفوعة لهذه المادة بعد.</p></div></div>';
 
-  // 2) الفيديوهات
+  const allowedVidCats = canCourses ? VIDEO_CATEGORIES : VIDEO_CATEGORIES.filter(c => c !== 'كورسات');
   const subVideos = APP_STATE.videos.filter(v => v.SubjectID === subjectId);
-  const vidHtml = VIDEO_CATEGORIES.map(cat => {
+  const vidHtml = allowedVidCats.map(cat => {
     const items = subVideos.filter(v => v.Category === cat);
     if (!items.length) return '';
     return `
@@ -1076,13 +1711,11 @@ function renderSubjectDetail(subjectId) {
   }).join('');
   document.getElementById('subtab-videos').innerHTML = vidHtml || '<div class="panel-card"><div class="empty-state"><i class="fa-solid fa-video-slash"></i><p>لا توجد فيديوهات مضافة لهذه المادة بعد.</p></div></div>';
 
-  // 3) البلاي ليست والروابط الخارجية للمادة
   const subResources = APP_STATE.resources.filter(r => r.SubjectID === subjectId);
   document.getElementById('subtab-resources').innerHTML = subResources.length
     ? `<div class="hub-grid">${subResources.map(renderResourceCardHtml).join('')}</div>`
     : '<div class="panel-card"><div class="empty-state"><i class="fa-brands fa-youtube"></i><p>لا توجد قوائم تشغيل (بلاي ليست) أو روابط خارجية مضافة لهذه المادة بعد.</p></div></div>';
 
-  // 4) مواعيد المادة
   const subEvents = APP_STATE.events
     .filter(ev => ev.SubjectID === subjectId)
     .map(ev => ({ ...ev, _dt: parseEventDateTime(ev.Date, ev.Time) }))
@@ -1116,7 +1749,7 @@ async function toggleItemProgress(itemType, itemId, isCompleted) {
 }
 
 /* ============================================================================
- * معاينة PDF وتشغيل فيديو / بلاي ليست YouTube
+ * معاينة PDF وتشغيل YouTube / Playlist
  * ============================================================================ */
 function extractYoutubeId(url) {
   if (!url) return '';
@@ -1158,32 +1791,42 @@ function closeMediaModal() {
 }
 
 /* ============================================================================
- * لوحة تحكم الأدمن (Admin CRUD الكامل)
+ * لوحة تحكم الأدمن (مع تقييد Subject Admin بمواده فقط + نافذة صلاحيات المستخدمين)
  * ============================================================================ */
 function switchAdminTab(tabName) {
+  if (!isUserSuperAdmin() && ['subjects', 'software', 'users'].includes(tabName)) return;
   document.querySelectorAll('.admin-tabs .inner-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.admintab === tabName));
   document.querySelectorAll('.admintab-panel').forEach(p => p.classList.add('hidden'));
   document.getElementById('admintab-' + tabName).classList.remove('hidden');
 }
 
-function populateSubjectDropdowns() {
-  const optionsHtml = APP_STATE.subjects.map(s =>
+function populateFilterSubjectDropdown() {
+  const visibleSubs = getVisibleSubjectsForUser(false);
+  const optionsHtml = visibleSubs.map(s =>
     `<option value="${s.ID}">${escapeHtml(s.Name)}${s.Code ? ' (' + escapeHtml(s.Code) + ')' : ''}</option>`
   ).join('');
-
   const filterSelect = document.getElementById('filterEventSubject');
   const prev = filterSelect.value || 'ALL';
   filterSelect.innerHTML = '<option value="ALL">جميع المواد</option>' + optionsHtml;
-  filterSelect.value = prev;
+  filterSelect.value = visibleSubs.some(s => s.ID === prev) ? prev : 'ALL';
+}
+
+function populateSubjectDropdowns() {
+  populateFilterSubjectDropdown();
+
+  const manageableSubs = getManageableSubjects();
+  const adminOptionsHtml = manageableSubs.map(s =>
+    `<option value="${s.ID}">${escapeHtml(s.Name)}${s.Code ? ' (' + escapeHtml(s.Code) + ')' : ''}</option>`
+  ).join('');
 
   ['evtSubjectId', 'fileSubjectId', 'vidSubjectId'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.innerHTML = optionsHtml || '<option value="">أضف مادة أولاً</option>';
+    if (el) el.innerHTML = adminOptionsHtml || '<option value="">لا توجد مواد مخصصة لك</option>';
   });
 
   const resSub = document.getElementById('resSubjectId');
   if (resSub) {
-    resSub.innerHTML = '<option value="GENERAL">عام لكل المواد</option>' + optionsHtml;
+    resSub.innerHTML = (isUserSuperAdmin() ? '<option value="GENERAL">عام لكل المواد</option>' : '') + adminOptionsHtml;
   }
 }
 
@@ -1196,18 +1839,24 @@ function autoFillArabicDay() {
 }
 
 function renderAdminTables() {
-  document.getElementById('adminSubjectsTbody').innerHTML = APP_STATE.subjects.map(s => `
-    <tr>
-      <td><strong>${escapeHtml(s.Name)}</strong></td>
-      <td>${escapeHtml(s.Code)}</td>
-      <td>${escapeHtml(s.Description)}</td>
-      <td class="table-actions">
-        <button class="btn btn-outline btn-sm" onclick="editSubject('${s.ID}')">تعديل</button>
-        <button class="btn btn-danger btn-sm" onclick="deleteSubject('${s.ID}')">حذف</button>
-      </td>
-    </tr>`).join('') || '<tr><td colspan="4" style="text-align:center">لا توجد مواد بعد.</td></tr>';
+  const isSuper = isUserSuperAdmin();
 
-  document.getElementById('adminEventsTbody').innerHTML = APP_STATE.events.map(e => `
+  if (isSuper) {
+    document.getElementById('adminSubjectsTbody').innerHTML = APP_STATE.subjects.map(s => `
+      <tr>
+        <td><strong>${escapeHtml(s.Name)}</strong></td>
+        <td>${escapeHtml(s.Code)}</td>
+        <td>${escapeHtml(s.Description)}</td>
+        <td class="table-actions">
+          <button class="btn btn-outline btn-sm" onclick="editSubject('${s.ID}')">تعديل</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteSubject('${s.ID}')">حذف</button>
+        </td>
+      </tr>`).join('') || '<tr><td colspan="4" style="text-align:center">لا توجد مواد بعد.</td></tr>';
+  }
+
+  // فلترة الجداول للأدمن الجزئي ليرى فقط عناصر المواد المخصصة له
+  const managedEvents = APP_STATE.events.filter(e => canManageSubject(e.SubjectID));
+  document.getElementById('adminEventsTbody').innerHTML = managedEvents.map(e => `
     <tr>
       <td><strong>${escapeHtml(getSubjectName(e.SubjectID))}</strong></td>
       <td><span class="badge ${getEventBadgeClass(e.Type)}">${escapeHtml(e.Type)}</span></td>
@@ -1217,9 +1866,10 @@ function renderAdminTables() {
         <button class="btn btn-outline btn-sm" onclick="editEvent('${e.ID}')">تعديل</button>
         <button class="btn btn-danger btn-sm" onclick="deleteEvent('${e.ID}')">حذف</button>
       </td>
-    </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد مواعيد بعد.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد مواعيد لموادك بعد.</td></tr>';
 
-  document.getElementById('adminFilesTbody').innerHTML = APP_STATE.files.map(f => `
+  const managedFiles = APP_STATE.files.filter(f => canManageSubject(f.SubjectID));
+  document.getElementById('adminFilesTbody').innerHTML = managedFiles.map(f => `
     <tr>
       <td><strong>${escapeHtml(f.Title)}</strong></td>
       <td>${escapeHtml(getSubjectName(f.SubjectID))}</td>
@@ -1229,9 +1879,10 @@ function renderAdminTables() {
         <a href="${escapeHtml(f.DriveUrl)}" target="_blank" class="btn btn-outline btn-sm">فتح</a>
         <button class="btn btn-danger btn-sm" onclick="deleteFile('${f.ID}')">حذف</button>
       </td>
-    </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد ملفات بعد.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد ملفات لموادك بعد.</td></tr>';
 
-  document.getElementById('adminVideosTbody').innerHTML = APP_STATE.videos.map(v => `
+  const managedVideos = APP_STATE.videos.filter(v => canManageSubject(v.SubjectID));
+  document.getElementById('adminVideosTbody').innerHTML = managedVideos.map(v => `
     <tr>
       <td><strong>${escapeHtml(v.Title)}</strong></td>
       <td>${escapeHtml(getSubjectName(v.SubjectID))}</td>
@@ -1241,9 +1892,10 @@ function renderAdminTables() {
         <button class="btn btn-outline btn-sm" onclick="editVideo('${v.ID}')">تعديل</button>
         <button class="btn btn-danger btn-sm" onclick="deleteVideo('${v.ID}')">حذف</button>
       </td>
-    </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد فيديوهات بعد.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد فيديوهات لموادك بعد.</td></tr>';
 
-  document.getElementById('adminResourcesTbody').innerHTML = APP_STATE.resources.map(r => `
+  const managedResources = APP_STATE.resources.filter(r => (r.SubjectID === 'GENERAL' && isSuper) || canManageSubject(r.SubjectID));
+  document.getElementById('adminResourcesTbody').innerHTML = managedResources.map(r => `
     <tr>
       <td><strong>${escapeHtml(r.Title)}</strong></td>
       <td>${escapeHtml(r.ResourceType)}</td>
@@ -1253,43 +1905,132 @@ function renderAdminTables() {
         <button class="btn btn-outline btn-sm" onclick="editResource('${r.ID}')">تعديل</button>
         <button class="btn btn-danger btn-sm" onclick="deleteResource('${r.ID}')">حذف</button>
       </td>
-    </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد روابط خارجية أو بلاي ليست بعد.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد روابط خارجية بعد.</td></tr>';
 
-  document.getElementById('adminSoftwareTbody').innerHTML = APP_STATE.software.map(sw => `
-    <tr>
-      <td><strong>${escapeHtml(sw.Name)}</strong></td>
-      <td>${escapeHtml(sw.Category)}</td>
-      <td>${escapeHtml(sw.Version || '—')}</td>
-      <td><a href="${escapeHtml(sw.DownloadUrl)}" target="_blank">رابط التحميل</a></td>
-      <td class="table-actions">
-        <button class="btn btn-outline btn-sm" onclick="editSoftware('${sw.ID}')">تعديل</button>
-        <button class="btn btn-danger btn-sm" onclick="deleteSoftware('${sw.ID}')">حذف</button>
-      </td>
-    </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد برامج هندسية بعد.</td></tr>';
-
-  const statusLabels = { Active: 'مُفعّل', Pending: 'قيد المراجعة', Disabled: 'موقوف' };
-  const sortedUsers = [...APP_STATE.users].sort((a, b) => (a.Status === 'Pending' ? -1 : b.Status === 'Pending' ? 1 : 0));
-
-  document.getElementById('adminUsersTbody').innerHTML = sortedUsers.map(u => {
-    const isMe = u.ID === APP_STATE.user.id;
-    return `
+  if (isSuper) {
+    document.getElementById('adminSoftwareTbody').innerHTML = APP_STATE.software.map(sw => `
       <tr>
-        <td><strong>${escapeHtml(u.Name)}</strong>${isMe ? ' (أنت)' : ''}</td>
-        <td>${escapeHtml(u.Email)}</td>
-        <td>${u.Role === 'Admin' ? 'مسؤول (Admin)' : 'طالب'}</td>
-        <td><span class="status-pill status-${u.Status}">${statusLabels[u.Status] || u.Status}</span></td>
+        <td><strong>${escapeHtml(sw.Name)}</strong></td>
+        <td>${escapeHtml(sw.Category)}</td>
+        <td>${escapeHtml(sw.Version || '—')}</td>
+        <td><a href="${escapeHtml(sw.DownloadUrl)}" target="_blank">رابط التحميل</a></td>
         <td class="table-actions">
-          ${u.Status !== 'Active' ? `<button class="btn btn-success btn-sm" onclick="updateUserAction('${u.ID}', 'approve')">تفعيل</button>` : ''}
-          ${!isMe && u.Status === 'Active' ? `<button class="btn btn-warning btn-sm" onclick="updateUserAction('${u.ID}', 'disable')">إيقاف</button>` : ''}
-          ${!isMe && u.Role !== 'Admin' ? `<button class="btn btn-outline btn-sm" onclick="updateUserAction('${u.ID}', 'makeAdmin')">ترقية لأدمن</button>` : ''}
-          ${!isMe && u.Role === 'Admin' ? `<button class="btn btn-outline btn-sm" onclick="updateUserAction('${u.ID}', 'makeStudent')">تحويل لطالب</button>` : ''}
-          ${!isMe ? `<button class="btn btn-danger btn-sm" onclick="updateUserAction('${u.ID}', 'delete')">حذف</button>` : ''}
+          <button class="btn btn-outline btn-sm" onclick="editSoftware('${sw.ID}')">تعديل</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteSoftware('${sw.ID}')">حذف</button>
         </td>
-      </tr>`;
-  }).join('');
+      </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد برامج هندسية بعد.</td></tr>';
+
+    const statusLabels = { Active: 'مُفعّل', Pending: 'قيد المراجعة', Disabled: 'موقوف' };
+    const sortedUsers = [...APP_STATE.users].sort((a, b) => (a.Status === 'Pending' ? -1 : b.Status === 'Pending' ? 1 : 0));
+
+    document.getElementById('adminUsersTbody').innerHTML = sortedUsers.map(u => {
+      const isMe = u.ID === APP_STATE.user.id;
+      let roleBlock = '<span class="code-pill">طالب</span>';
+      if (u.IsSuperAdmin) {
+        roleBlock = '<span class="code-pill purple">مسؤول كامل (كل المواد)</span>';
+      } else if (u.Role === 'Admin') {
+        const subTags = (u.AdminSubjects || []).map(sid => `<span class="perm-sub-tag">${escapeHtml(getSubjectName(sid))}</span>`).join('');
+        roleBlock = `<span class="code-pill amber">أدمن مواد محددة</span><div class="perm-sub-tags">${subTags}</div>`;
+      }
+
+      const coursesPill = u.CanViewCourses
+        ? '<span class="code-pill green"><i class="fa-solid fa-check"></i> مفعّلة</span>'
+        : '<span class="code-pill red"><i class="fa-solid fa-eye-slash"></i> مخفية</span>';
+
+      return `
+        <tr>
+          <td>
+            <strong>${escapeHtml(u.Name)}</strong>${isMe ? ' (أنت)' : ''}<br>
+            <small style="color:var(--text-muted);">${escapeHtml(u.Email)}</small>
+          </td>
+          <td>${roleBlock}</td>
+          <td>${coursesPill}</td>
+          <td><span class="status-pill status-${u.Status}">${statusLabels[u.Status] || u.Status}</span></td>
+          <td class="table-actions">
+            ${u.Status !== 'Active' ? `<button class="btn btn-success btn-xs" onclick="updateUserAction('${u.ID}', 'approve')">تفعيل</button>` : ''}
+            ${!isMe ? `<button class="btn btn-primary btn-xs" onclick="openPermissionsModal('${u.ID}')"><i class="fa-solid fa-user-shield"></i> صلاحيات والمواد</button>` : ''}
+            ${!isMe && !u.IsSuperAdmin ? `<button class="btn btn-outline btn-xs" onclick="updateUserAction('${u.ID}', 'toggleCourses')">${u.CanViewCourses ? 'إخفاء الكورسات' : 'تفعيل الكورسات'}</button>` : ''}
+            ${!isMe && u.Status === 'Active' ? `<button class="btn btn-warning btn-xs" onclick="updateUserAction('${u.ID}', 'disable')">إيقاف</button>` : ''}
+            ${!isMe ? `<button class="btn btn-danger btn-xs" onclick="updateUserAction('${u.ID}', 'delete')">حذف</button>` : ''}
+          </td>
+        </tr>`;
+    }).join('');
+  }
 }
 
-/* --- Admin Handlers --- */
+/* --- نافذة الصلاحيات الدقيقة (تحديد مواد الأدمن + الكورسات) --- */
+function openPermissionsModal(userId) {
+  const u = APP_STATE.users.find(x => x.ID === userId);
+  if (!u) return;
+
+  document.getElementById('permUserId').value = u.ID;
+  document.getElementById('permUserHeader').innerHTML =
+    `<strong>${escapeHtml(u.Name)}</strong><div style="font-size:0.8rem;color:var(--text-muted);">${escapeHtml(u.Email)}</div>`;
+
+  let mode = 'student';
+  if (u.IsSuperAdmin) mode = 'super_admin';
+  else if (u.Role === 'Admin') mode = 'subject_admin';
+
+  document.querySelectorAll('input[name="permRoleMode"]').forEach(r => { r.checked = (r.value === mode); });
+  document.getElementById('permCanViewCourses').checked = !!u.CanViewCourses;
+
+  const assignedSet = new Set(u.AdminSubjects || []);
+  document.getElementById('permSubjectsChecklist').innerHTML = APP_STATE.subjects.map(s => `
+    <label class="perm-sub-check">
+      <input type="checkbox" class="perm-sub-cb" value="${s.ID}" ${assignedSet.has(s.ID) ? 'checked' : ''}>
+      <span>${escapeHtml(s.Name)}</span>
+    </label>`).join('') || '<p style="color:var(--text-muted);">أضف مواد أولاً.</p>';
+
+  onPermRoleModeChange();
+  document.getElementById('permissionsModal').classList.remove('hidden');
+}
+
+function closePermissionsModal() {
+  document.getElementById('permissionsModal').classList.add('hidden');
+}
+
+function onPermRoleModeChange() {
+  const mode = document.querySelector('input[name="permRoleMode"]:checked')?.value || 'student';
+  document.getElementById('permSubjectsBox').classList.toggle('hidden', mode !== 'subject_admin');
+  if (mode === 'super_admin') {
+    document.getElementById('permCanViewCourses').checked = true;
+  }
+}
+
+async function handleSaveUserPermissions(e) {
+  e.preventDefault();
+  const userId = document.getElementById('permUserId').value;
+  const mode = document.querySelector('input[name="permRoleMode"]:checked')?.value || 'student';
+  const adminSubjects = Array.from(document.querySelectorAll('.perm-sub-cb:checked')).map(cb => cb.value);
+  const canViewCourses = document.getElementById('permCanViewCourses').checked;
+
+  if (mode === 'subject_admin' && adminSubjects.length === 0) {
+    return showToast('يرجى تحديد مادة واحدة على الأقل لهذا الأدمن.', 'error');
+  }
+
+  showLoader('جاري حفظ صلاحيات المستخدم...');
+  try {
+    const res = await callApi('updateUser', {
+      userId,
+      userAction: 'setPermissions',
+      role: mode === 'student' ? 'Student' : 'Admin',
+      allSubjects: mode === 'super_admin',
+      adminSubjects,
+      canViewCourses
+    });
+    hideLoader();
+    showToast(res.message, res.success ? 'success' : 'error');
+    if (res.success) {
+      closePermissionsModal();
+      loadAppData(false);
+    }
+  } catch (err) {
+    hideLoader();
+    showToast(err.message, 'error');
+  }
+}
+
+/* --- بقية عمليات الأدمن --- */
 async function handleSaveSubject(e) {
   e.preventDefault();
   showLoader('جاري حفظ المادة...');
@@ -1433,7 +2174,7 @@ async function handleUploadFile(e) {
 }
 
 async function submitFilePayload(payload) {
-  showLoader('جاري حفظ الملف وإشعار الطلاب...');
+  showLoader('جاري حفظ الملف...');
   try {
     const res = await callApi('uploadFile', payload);
     hideLoader();
@@ -1540,7 +2281,7 @@ function editResource(id) {
 function resetResourceForm() {
   document.getElementById('adminResourceForm').reset();
   document.getElementById('resEditId').value = '';
-  document.getElementById('resFormTitle').innerHTML = '<i class="fa-solid fa-link"></i> إضافة بلاي ليست يوتيوب أو رابط PDF خارجي أو مصدر إضافي';
+  document.getElementById('resFormTitle').innerHTML = '<i class="fa-solid fa-link"></i> إضافة بلاي ليست يوتيوب أو رابط PDF خارجي';
   document.getElementById('cancelResEditBtn').classList.add('hidden');
 }
 

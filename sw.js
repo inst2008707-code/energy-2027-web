@@ -1,4 +1,4 @@
-const CACHE_NAME = 'energy-2027-v3';
+const CACHE_NAME = 'energy-2027-v4';
 const CORE_ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/logo.png', '/icon-192.png', '/manifest.json'];
 
 self.addEventListener('install', event => {
@@ -17,7 +17,6 @@ self.addEventListener('activate', event => {
   self.clients.claim();
 });
 
-// Stale-While-Revalidate: تحميل فوري للملفات من الكاش وتحديثها في الخلفية فوراً
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   if (!event.request.url.startsWith(self.location.origin)) return;

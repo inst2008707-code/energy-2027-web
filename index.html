@@ -11,17 +11,17 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
   <link rel="stylesheet" href="styles.css">
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#0b1326">
+  <meta name="theme-color" content="#050a18">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="منصة هندسة الطاقة والنظم الكهربية">
   <link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
-  <!-- مؤشر التحميل العام (يظهر فقط عند أول دخول بدون كاش أو عند عمليات الحفظ) -->
+  <!-- مؤشر التحميل العام -->
   <div id="globalLoader" class="loader-overlay hidden">
     <div class="loader-box">
-      <div class="spinner"></div>
+      <div class="spinner-ring"></div>
       <p id="loaderText">جاري التحميل...</p>
     </div>
   </div>
@@ -30,18 +30,20 @@
   <div id="toastContainer" class="toast-container"></div>
 
   <!-- ======================================================== -->
-  <!-- شاشة تسجيل الدخول وإنشاء الحساب -->
+  <!-- شاشة تسجيل الدخول وإنشاء الحساب (تصميم فاخر) -->
   <!-- ======================================================== -->
   <section id="authSection" class="auth-wrapper">
-    <div class="auth-glow"></div>
+    <div class="auth-ambient-1"></div>
+    <div class="auth-ambient-2"></div>
+    <div class="auth-grid-overlay"></div>
     <div class="auth-card">
       <div class="auth-header">
-        <div class="brand-logo-wrap">
+        <div class="brand-logo-ring">
           <img src="logo.png" alt="شعار برنامج هندسة الطاقة والنظم الكهربية" class="brand-logo-img">
         </div>
-        <span class="auth-subtitle-tag">كلية الهندسة — جامعة طنطا</span>
+        <span class="auth-subtitle-tag"><i class="fa-solid fa-bolt"></i> كلية الهندسة — جامعة طنطا</span>
         <h1>منصة هندسة الطاقة والنظم الكهربية</h1>
-        <p>الجداول، المحاضرات، البلاي ليست، البرامج الهندسية، والتنبيهات الذكية</p>
+        <p>بوابة أكاديمية متكاملة للجداول والمكتبة الدراسية ومتابعة التقدير التراكمي</p>
       </div>
 
       <div class="auth-tabs">
@@ -69,7 +71,8 @@
           </div>
         </div>
         <button type="submit" class="btn btn-primary btn-lg btn-block">
-          <i class="fa-solid fa-arrow-left"></i> دخول إلى المنصة
+          <span>دخول إلى المنصة</span>
+          <i class="fa-solid fa-arrow-left"></i>
         </button>
       </form>
 
@@ -98,7 +101,7 @@
         <button type="submit" class="btn btn-primary btn-lg btn-block">
           <i class="fa-solid fa-user-check"></i> إنشاء الحساب
         </button>
-        <p class="auth-note"><i class="fa-solid fa-shield-halved"></i> يتطلب الحساب الجديد موافقة مسؤول المنصة قبل التفعيل.</p>
+        <p class="auth-note"><i class="fa-solid fa-shield-halved"></i> يتطلب الحساب الجديد تفعيل المسؤول قبل الدخول.</p>
       </form>
 
       <div class="auth-footer">
@@ -113,10 +116,12 @@
   <!-- واجهة التطبيق الرئيسية -->
   <!-- ======================================================== -->
   <div id="appShell" class="app-shell hidden">
-    <!-- القائمة الجانبية للكمبيوتر -->
+    <!-- القائمة الجانبية الفاخرة للكمبيوتر -->
     <aside class="sidebar">
       <div class="sidebar-brand">
-        <img src="logo.png" alt="شعار المنصة" class="sidebar-logo-img">
+        <div class="sidebar-logo-frame">
+          <img src="logo.png" alt="شعار المنصة" class="sidebar-logo-img">
+        </div>
         <div class="sidebar-brand-text">
           <strong>هندسة الطاقة</strong>
           <small>والنظم الكهربية</small>
@@ -124,10 +129,14 @@
       </div>
 
       <nav class="sidebar-nav">
-        <span class="nav-group-label">التنقل الرئيسي</span>
+        <span class="nav-group-label">التنقل الأكاديمي</span>
         <button class="nav-item active" data-page="home" onclick="navigateTo('home')">
           <i class="fa-solid fa-house"></i>
           <span>الرئيسية</span>
+        </button>
+        <button class="nav-item" data-page="portal" onclick="navigateTo('portal')">
+          <i class="fa-solid fa-graduation-cap"></i>
+          <span>صفحتي الدراسية والـ GPA</span>
         </button>
         <button class="nav-item" data-page="schedule" onclick="navigateTo('schedule')">
           <i class="fa-solid fa-table-list"></i>
@@ -139,10 +148,10 @@
         </button>
         <button class="nav-item" data-page="hub" onclick="navigateTo('hub')">
           <i class="fa-solid fa-microchip"></i>
-          <span>البرامج والمصادر الخارجية</span>
+          <span>البرامج والمصادر</span>
         </button>
 
-        <span class="nav-group-label admin-only hidden" style="margin-top:12px;">الإدارة</span>
+        <span class="nav-group-label admin-only hidden" style="margin-top:14px;">الإدارة والتحكم</span>
         <button class="nav-item admin-only hidden" data-page="admin" onclick="navigateTo('admin')">
           <i class="fa-solid fa-sliders"></i>
           <span>لوحة تحكم الأدمن</span>
@@ -151,16 +160,23 @@
       </nav>
 
       <div class="sidebar-footer">
+        <div class="sidebar-gpa-mini" onclick="navigateTo('portal')">
+          <div class="gpa-mini-label">المعدل التراكمي (CGPA)</div>
+          <div class="gpa-mini-row">
+            <strong id="sidebarGpaValue">0.00</strong>
+            <span id="sidebarGpaGrade" class="gpa-mini-badge">—</span>
+          </div>
+        </div>
         <div class="sidebar-status-box">
           <span class="status-dot" id="syncStatusDot"></span>
-          <span id="syncStatusText">البيانات محدثة</span>
+          <span id="syncStatusText">متصل ومحدّث</span>
         </div>
       </div>
     </aside>
 
     <!-- المحتوى الرئيسي -->
     <div class="main-wrapper">
-      <!-- الشريط العلوي الاحترافي + قائمة المستخدم فوق -->
+      <!-- الشريط العلوي الزجاجي -->
       <header class="topbar">
         <div class="topbar-right">
           <div class="mobile-brand-mini">
@@ -197,6 +213,10 @@
                 <span id="dropdownUserEmail">user@university.edu</span>
               </div>
               <div class="dropdown-divider"></div>
+              <button class="dropdown-item" onclick="navigateTo('portal'); document.getElementById('userDropdown').classList.add('hidden');">
+                <i class="fa-solid fa-graduation-cap"></i>
+                <span>صفحتي وموادي والـ GPA</span>
+              </button>
               <button class="dropdown-item" onclick="openChangePasswordModal()">
                 <i class="fa-solid fa-key"></i>
                 <span>تغيير كلمة المرور</span>
@@ -223,16 +243,17 @@
       <main class="content-area">
 
         <!-- ================================================ -->
-        <!-- 1. الصفحة الرئيسية -->
+        <!-- 1. الصفحة الرئيسية (بدون قائمة التحديثات والإشعارات) -->
         <!-- ================================================ -->
         <section id="page-home" class="page-section">
-          <!-- البانر الاحترافي والعداد التنازلي -->
+          <!-- البانر الهندسي الفاخر والعداد التنازلي -->
           <div class="hero-countdown" id="countdownCard">
-            <div class="hero-pattern"></div>
+            <div class="hero-mesh"></div>
+            <div class="hero-grid-bg"></div>
             <div class="hero-info">
               <div class="hero-eyebrow">
                 <i class="fa-solid fa-bolt"></i>
-                <span>أقرب اختبار أو تسليم قادم</span>
+                <span>أقرب اختبار أو تسليم قادم في جدولك</span>
               </div>
               <h3 id="countdownTitle">لا توجد اختبارات قادمة حالياً</h3>
               <p id="countdownMeta" class="hero-meta"></p>
@@ -246,19 +267,33 @@
             </div>
           </div>
 
-          <!-- تنبيه متابعة التقارير القريبة (انت عملت التقرير ده ولا لسه؟) -->
+          <!-- دعوة سريعة لاختيار المواد إذا لم يحدد الطالب مواده بعد -->
+          <div id="setupSubjectsPrompt" class="setup-prompt-card hidden">
+            <div class="setup-prompt-info">
+              <div class="setup-prompt-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+              <div>
+                <h4>خصّص منصتك بموادك المسجلة هذا الترم!</h4>
+                <p>اختر المواد المسجلة عليك من "صفحتي الدراسية" ليظهر لك جدولك الخاص وموادك فقط تلقائياً في كل مرة.</p>
+              </div>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="navigateTo('portal')">
+              <i class="fa-solid fa-sliders"></i> اختيار موادي الآن
+            </button>
+          </div>
+
+          <!-- تنبيه متابعة التقارير القريبة -->
           <div id="reportCheckinCard" class="report-checkin-card hidden"></div>
 
-          <!-- بطاقات الإحصائيات -->
+          <!-- بطاقات Bento للإحصائيات الذكية -->
           <div class="stats-grid">
-            <div class="stat-card">
+            <div class="stat-card" style="cursor:pointer;" onclick="navigateTo('subjects')">
               <div class="stat-icon blue"><i class="fa-solid fa-layer-group"></i></div>
               <div class="stat-body">
-                <span class="stat-label">المواد الدراسية</span>
+                <span class="stat-label" id="statSubjectsLabel">المواد الدراسية</span>
                 <strong class="stat-value" id="statSubjectsCount">0</strong>
               </div>
             </div>
-            <div class="stat-card">
+            <div class="stat-card" style="cursor:pointer;" onclick="navigateTo('schedule')">
               <div class="stat-icon amber"><i class="fa-solid fa-calendar-week"></i></div>
               <div class="stat-body">
                 <span class="stat-label">المواعيد القادمة</span>
@@ -268,15 +303,15 @@
             <div class="stat-card">
               <div class="stat-icon green"><i class="fa-solid fa-chart-pie"></i></div>
               <div class="stat-body">
-                <span class="stat-label">نسبة المذاكرة الإجمالية</span>
+                <span class="stat-label">إنجاز المذاكرة</span>
                 <strong class="stat-value" id="statOverallProgress">0%</strong>
               </div>
             </div>
-            <div class="stat-card" style="cursor:pointer;" onclick="navigateTo('hub')">
-              <div class="stat-icon purple"><i class="fa-solid fa-microchip"></i></div>
+            <div class="stat-card gpa-highlight-card" style="cursor:pointer;" onclick="navigateTo('portal'); switchPortalTab('grades');">
+              <div class="stat-icon gold"><i class="fa-solid fa-award"></i></div>
               <div class="stat-body">
-                <span class="stat-label">برامج ومصادر خارجية</span>
-                <strong class="stat-value" id="statHubCount">0</strong>
+                <span class="stat-label">التقدير التراكمي (CGPA)</span>
+                <strong class="stat-value" id="statHomeGpa">0.00</strong>
               </div>
             </div>
           </div>
@@ -288,34 +323,159 @@
                 <span class="panel-icon"><i class="fa-solid fa-table-list"></i></span>
                 <div>
                   <h3>جدول أهم المواعيد والامتحانات القادمة</h3>
-                  <small>يمكنك ضبط منبه للهاتف أو تحديد حالة إنجاز التقرير مباشرة من الجدول</small>
+                  <small id="homeScheduleSubtitle">مرتبة زمنياً من الأقرب للأبعد مع الجزء المقرر لكل حدث</small>
                 </div>
               </div>
-              <button class="btn btn-outline btn-sm" onclick="navigateTo('schedule')">
-                <span>الجدول الكامل</span>
-                <i class="fa-solid fa-arrow-left"></i>
-              </button>
+              <div class="panel-header-actions">
+                <button class="btn btn-outline btn-sm" onclick="navigateTo('schedule')">
+                  <span>الجدول الكامل</span>
+                  <i class="fa-solid fa-arrow-left"></i>
+                </button>
+              </div>
             </div>
             <div id="homeUpcomingList"></div>
-          </div>
-
-          <!-- آخر الإشعارات والإضافات على المنصة -->
-          <div class="panel-card" style="margin-top:20px;">
-            <div class="panel-header">
-              <div class="panel-title">
-                <span class="panel-icon amber-bg"><i class="fa-solid fa-bell"></i></span>
-                <div>
-                  <h3>آخر التحديثات والإشعارات</h3>
-                  <small>أي إضافة جديدة تصل تلقائياً كإشعار على تطبيق الهاتف</small>
-                </div>
-              </div>
-            </div>
-            <div id="homeNotificationsList" class="notif-feed"></div>
           </div>
         </section>
 
         <!-- ================================================ -->
-        <!-- 2. صفحة جدول المواعيد والامتحانات -->
+        <!-- 2. صفحتي الدراسية (جدولي الخاص + اختيار المواد + التقديرات + التقرير التراكمي) -->
+        <!-- ================================================ -->
+        <section id="page-portal" class="page-section hidden">
+          <!-- بانر ملخص الطالب والـ GPA الدائري -->
+          <div class="portal-hero">
+            <div class="portal-hero-left">
+              <span class="portal-badge"><i class="fa-solid fa-id-card-clip"></i> الملف الأكاديمي الشخصي</span>
+              <h3 id="portalStudentName">اسم الطالب</h3>
+              <p>برنامج هندسة الطاقة والنظم الكهربية — نظام الساعات المعتمدة (لائحة مادة 16)</p>
+              <div class="portal-quick-pills">
+                <div class="pq-pill"><span>المواد المختارة</span><strong id="portalSelectedCount">0</strong></div>
+                <div class="pq-pill"><span>الساعات المسجلة</span><strong id="portalTotalHours">0</strong></div>
+                <div class="pq-pill"><span>الساعات المجتازة</span><strong id="portalPassedHours">0</strong></div>
+                <div class="pq-pill"><span>إجمالي النقاط</span><strong id="portalTotalPoints">0.0</strong></div>
+              </div>
+            </div>
+            <div class="gpa-gauge-box">
+              <svg class="gpa-ring" viewBox="0 0 120 120">
+                <circle class="gpa-ring-bg" cx="60" cy="60" r="50"></circle>
+                <circle class="gpa-ring-fill" id="portalGpaRing" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"></circle>
+              </svg>
+              <div class="gpa-gauge-center">
+                <strong id="portalGpaNumber">0.00</strong>
+                <small id="portalGpaStanding">CGPA</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="inner-tabs portal-tabs">
+            <button class="inner-tab active" data-portaltab="myschedule" onclick="switchPortalTab('myschedule')">
+              <i class="fa-solid fa-list-check"></i> موادي وجدولي الخاص
+            </button>
+            <button class="inner-tab" data-portaltab="grades" onclick="switchPortalTab('grades')">
+              <i class="fa-solid fa-calculator"></i> تقدير المواد وحساب الـ GPA
+            </button>
+            <button class="inner-tab" data-portaltab="report" onclick="switchPortalTab('report')">
+              <i class="fa-solid fa-file-contract"></i> التقرير التراكمي الشامل
+            </button>
+          </div>
+
+          <!-- التبويب 1: اختيار المواد وجدول الطالب الخاص -->
+          <div id="portaltab-myschedule" class="portaltab-panel">
+            <div class="panel-card" style="margin-bottom:20px;">
+              <div class="panel-header">
+                <div class="panel-title">
+                  <span class="panel-icon"><i class="fa-solid fa-check-to-slot"></i></span>
+                  <div>
+                    <h3>اختر المواد المسجلة عليك هذا الفصل</h3>
+                    <small>بمجرد الحفظ، ستظهر لك هذه المواد ومواعيدها فقط تلقائياً في كل مرة تفتح فيها المنصة</small>
+                  </div>
+                </div>
+                <div class="panel-header-actions">
+                  <button class="btn btn-outline btn-xs" onclick="selectAllMySubjects(true)">تحديد الكل</button>
+                  <button class="btn btn-outline btn-xs" onclick="selectAllMySubjects(false)">إلغاء الكل</button>
+                  <button class="btn btn-primary btn-sm" onclick="saveMySelectedSubjects()">
+                    <i class="fa-solid fa-floppy-disk"></i> حفظ موادي
+                  </button>
+                </div>
+              </div>
+              <div id="mySubjectsPickerGrid" class="picker-grid"></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-header">
+                <div class="panel-title">
+                  <span class="panel-icon amber-bg"><i class="fa-solid fa-calendar-check"></i></span>
+                  <div>
+                    <h3>جدولي الشخصي الخاص بموادي المختارة</h3>
+                    <small>يعرض المحاضرات والسكاشن والامتحانات الخاصة بموادك المسجلة فقط</small>
+                  </div>
+                </div>
+              </div>
+              <div id="portalMyScheduleTable"></div>
+            </div>
+          </div>
+
+          <!-- التبويب 2: تقدير المواد وحاسبة الـ GPA (مادة 16) -->
+          <div id="portaltab-grades" class="portaltab-panel hidden">
+            <div class="gpa-toolbar">
+              <div class="gpa-toolbar-left">
+                <button class="btn btn-primary btn-sm" onclick="addSemesterBlock()">
+                  <i class="fa-solid fa-plus"></i> إضافة فصل دراسي جديد
+                </button>
+                <button class="btn btn-success btn-sm" onclick="saveTranscriptToCloud()">
+                  <i class="fa-solid fa-cloud-arrow-up"></i> حفظ التقديرات على حسابي
+                </button>
+              </div>
+              <div class="gpa-toolbar-right">
+                <span class="live-cgpa-chip">المعدل التراكمي الحالي: <strong id="toolbarCgpaVal">0.00</strong></span>
+              </div>
+            </div>
+
+            <div id="semestersContainer" class="semesters-stack"></div>
+
+            <!-- جدول اللائحة المرجعي (مادة 16) -->
+            <div class="panel-card" style="margin-top:22px;">
+              <div class="panel-header">
+                <div class="panel-title">
+                  <span class="panel-icon"><i class="fa-solid fa-scale-balanced"></i></span>
+                  <div>
+                    <h3>لائحة التقديرات المعتمدة — مادة (16) نظام الساعات المعتمدة</h3>
+                    <small>الدلالات الرقمية والرمزية والنسب المئوية المكافئة المستخدمة في الحساب</small>
+                  </div>
+                </div>
+              </div>
+              <div class="schedule-table-wrap">
+                <table class="data-table regulation-table">
+                  <thead>
+                    <tr>
+                      <th>رمز التقدير</th>
+                      <th>عدد النقاط</th>
+                      <th>النسبة المئوية المكافئة</th>
+                      <th>التقدير اللفظي</th>
+                    </tr>
+                  </thead>
+                  <tbody id="regulationRefTbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- التبويب 3: التقرير التراكمي الشامل القابل للطباعة -->
+          <div id="portaltab-report" class="portaltab-panel hidden">
+            <div class="report-actions-bar no-print">
+              <div>
+                <h4>التقرير التراكمي الأكاديمي (Cumulative Transcript)</h4>
+                <small>محسوب بدقة وفق لائحة الساعات المعتمدة ومعادلات Semester GPA و Cumulative GPA</small>
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="printCumulativeReport()">
+                <i class="fa-solid fa-print"></i> طباعة / حفظ كـ PDF
+              </button>
+            </div>
+            <div id="cumulativeReportSheet" class="transcript-sheet"></div>
+          </div>
+        </section>
+
+        <!-- ================================================ -->
+        <!-- 3. صفحة جدول المواعيد والامتحانات -->
         <!-- ================================================ -->
         <section id="page-schedule" class="page-section hidden">
           <div class="panel-card">
@@ -328,6 +488,10 @@
                 </div>
               </div>
               <div class="filters-inline">
+                <div class="scope-switch-pill" id="scheduleScopeSwitch">
+                  <button class="scope-opt active" data-scope="mine" onclick="setGlobalScopeMode('mine')">موادي فقط</button>
+                  <button class="scope-opt" data-scope="all" onclick="setGlobalScopeMode('all')">كل الدفعة</button>
+                </div>
                 <div class="filter-chip">
                   <label for="filterEventSubject"><i class="fa-solid fa-book"></i></label>
                   <select id="filterEventSubject" onchange="renderSchedulePage()">
@@ -344,12 +508,12 @@
                     <option value="تسليم تقرير">تسليم تقرير</option>
                     <option value="محاضرة">محاضرة</option>
                     <option value="سكشن">سكشن</option>
-                    <option value="كورس">كورس</option>
+                    <option value="كورس" class="course-option">كورس</option>
                   </select>
                 </div>
                 <label class="checkbox-pill">
                   <input type="checkbox" id="filterShowPast" onchange="renderSchedulePage()">
-                  <span>المواعيد السابقة</span>
+                  <span>السابقة</span>
                 </label>
               </div>
             </div>
@@ -358,14 +522,23 @@
         </section>
 
         <!-- ================================================ -->
-        <!-- 3. صفحة المواد الدراسية -->
+        <!-- 4. صفحة المواد الدراسية -->
         <!-- ================================================ -->
         <section id="page-subjects" class="page-section hidden">
+          <div class="subjects-toolbar">
+            <div class="scope-switch-pill" id="subjectsScopeSwitch">
+              <button class="scope-opt active" data-scope="mine" onclick="setGlobalScopeMode('mine')">موادي المسجلة</button>
+              <button class="scope-opt" data-scope="all" onclick="setGlobalScopeMode('all')">جميع مواد الدفعة</button>
+            </div>
+            <button class="btn btn-outline btn-sm" onclick="navigateTo('portal'); switchPortalTab('myschedule');">
+              <i class="fa-solid fa-pen-to-square"></i> تعديل موادي المسجلة
+            </button>
+          </div>
           <div id="subjectsGrid" class="subjects-grid"></div>
         </section>
 
         <!-- ================================================ -->
-        <!-- 3-ب. صفحة تفاصيل المادة -->
+        <!-- 4-ب. صفحة تفاصيل المادة -->
         <!-- ================================================ -->
         <section id="page-subject-detail" class="page-section hidden">
           <div class="detail-header">
@@ -410,7 +583,7 @@
         </section>
 
         <!-- ================================================ -->
-        <!-- 4. صفحة البرامج الهندسية والمصادر الخارجية -->
+        <!-- 5. صفحة البرامج الهندسية والمصادر الخارجية -->
         <!-- ================================================ -->
         <section id="page-hub" class="page-section hidden">
           <div class="inner-tabs hub-tabs">
@@ -431,11 +604,14 @@
         </section>
 
         <!-- ================================================ -->
-        <!-- 5. لوحة تحكم الأدمن -->
+        <!-- 6. لوحة تحكم الأدمن (Super Admin + Subject Admin) -->
         <!-- ================================================ -->
         <section id="page-admin" class="page-section hidden">
+          <!-- شريط يوضح للمسؤول الجزئي المواد المخصصة له فقط -->
+          <div id="subjectAdminBanner" class="subject-admin-banner hidden"></div>
+
           <div class="inner-tabs admin-tabs">
-            <button class="inner-tab active" data-admintab="subjects" onclick="switchAdminTab('subjects')">
+            <button class="inner-tab super-admin-only" data-admintab="subjects" onclick="switchAdminTab('subjects')">
               <i class="fa-solid fa-book"></i> المواد
             </button>
             <button class="inner-tab" data-admintab="events" onclick="switchAdminTab('events')">
@@ -448,18 +624,18 @@
               <i class="fa-solid fa-video"></i> الفيديوهات
             </button>
             <button class="inner-tab" data-admintab="resources" onclick="switchAdminTab('resources')">
-              <i class="fa-solid fa-link"></i> بلاي ليست وروابط PDF خارجية
+              <i class="fa-solid fa-link"></i> بلاي ليست وروابط PDF
             </button>
-            <button class="inner-tab" data-admintab="software" onclick="switchAdminTab('software')">
+            <button class="inner-tab super-admin-only" data-admintab="software" onclick="switchAdminTab('software')">
               <i class="fa-solid fa-microchip"></i> البرامج الهندسية
             </button>
-            <button class="inner-tab" data-admintab="users" onclick="switchAdminTab('users')">
-              <i class="fa-solid fa-users-gear"></i> المستخدمون والإشعارات
+            <button class="inner-tab super-admin-only" data-admintab="users" onclick="switchAdminTab('users')">
+              <i class="fa-solid fa-users-gear"></i> المستخدمون والصلاحيات
               <span id="pendingBadgeTab" class="nav-badge hidden">0</span>
             </button>
           </div>
 
-          <!-- إدارة المواد -->
+          <!-- إدارة المواد (Super Admin فقط) -->
           <div id="admintab-subjects" class="admintab-panel">
             <div class="admin-card">
               <h4 id="subjectFormTitle"><i class="fa-solid fa-plus-circle"></i> إضافة مادة دراسية جديدة</h4>
@@ -512,7 +688,7 @@
                     <option value="تسليم تقرير">تسليم تقرير</option>
                     <option value="محاضرة">محاضرة</option>
                     <option value="سكشن">سكشن</option>
-                    <option value="كورس">كورس</option>
+                    <option value="كورس" class="course-option">كورس</option>
                   </select>
                 </div>
                 <div class="form-group">
@@ -542,7 +718,7 @@
                   </label>
                 </div>
                 <div class="form-actions full-width">
-                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ الموعد وإشعار الطلاب</button>
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ الموعد</button>
                   <button type="button" class="btn btn-outline hidden" id="cancelEvtEditBtn" onclick="resetEventForm()">إلغاء التعديل</button>
                 </div>
               </form>
@@ -568,7 +744,7 @@
                 </label>
                 <label class="radio-pill">
                   <input type="radio" name="fileUploadMode" value="link" onchange="toggleFileUploadMode()">
-                  <span><i class="fa-solid fa-link"></i> رابط خارجي لملف PDF (Drive / MediaFire / Telegram / أي رابط)</span>
+                  <span><i class="fa-solid fa-link"></i> رابط خارجي لملف PDF</span>
                 </label>
               </div>
               <form id="adminFileForm" onsubmit="handleUploadFile(event)" class="grid-form">
@@ -581,7 +757,7 @@
                   <select id="fileCategory" required>
                     <option value="محاضرات">محاضرات</option>
                     <option value="سكاشن">سكاشن</option>
-                    <option value="كورسات">كورسات</option>
+                    <option value="كورسات" class="course-option">كورسات</option>
                     <option value="امتحانات فاينل">امتحانات فاينل</option>
                     <option value="امتحانات ميدترم">امتحانات ميدترم</option>
                     <option value="كويزات">كويزات</option>
@@ -600,10 +776,9 @@
                 <div class="form-group full-width hidden" id="fileLinkGroup">
                   <label>الرابط الخارجي لملف الـ PDF *</label>
                   <input type="url" id="fileDriveUrl" placeholder="https://drive.google.com/... أو أي رابط مباشر">
-                  <small class="help-text">يدعم روابط Google Drive وMediaFire وOneDrive وTelegram وأي رابط PDF مباشر.</small>
                 </div>
                 <div class="form-actions full-width">
-                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-upload"></i> حفظ وإشعار الطلاب</button>
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-upload"></i> حفظ الملف</button>
                 </div>
               </form>
             </div>
@@ -632,7 +807,7 @@
                   <select id="vidCategory" required>
                     <option value="محاضرات">محاضرات</option>
                     <option value="سكاشن">سكاشن</option>
-                    <option value="كورسات">كورسات</option>
+                    <option value="كورسات" class="course-option">كورسات</option>
                   </select>
                 </div>
                 <div class="form-group full-width">
@@ -659,14 +834,14 @@
             </div>
           </div>
 
-          <!-- إدارة البلاي ليست والروابط الخارجية لملفات PDF -->
+          <!-- إدارة البلاي ليست وروابط PDF الخارجية -->
           <div id="admintab-resources" class="admintab-panel hidden">
             <div class="admin-card">
-              <h4 id="resFormTitle"><i class="fa-solid fa-link"></i> إضافة بلاي ليست يوتيوب أو رابط PDF خارجي أو مصدر إضافي</h4>
+              <h4 id="resFormTitle"><i class="fa-solid fa-link"></i> إضافة بلاي ليست يوتيوب أو رابط PDF خارجي</h4>
               <form id="adminResourceForm" onsubmit="handleSaveResource(event)" class="grid-form">
                 <input type="hidden" id="resEditId">
                 <div class="form-group">
-                  <label>المادة (أو عام لكل المواد) *</label>
+                  <label>المادة *</label>
                   <select id="resSubjectId" required></select>
                 </div>
                 <div class="form-group">
@@ -679,18 +854,18 @@
                 </div>
                 <div class="form-group full-width">
                   <label>عنوان البلاي ليست أو الرابط *</label>
-                  <input type="text" id="resTitle" required placeholder="مثال: قائمة تشغيل شرح إلكترونيات القوى - م. فلان">
+                  <input type="text" id="resTitle" required placeholder="مثال: قائمة تشغيل شرح إلكترونيات القوى">
                 </div>
                 <div class="form-group full-width">
                   <label>الرابط (URL) *</label>
-                  <input type="url" id="resUrl" required placeholder="https://www.youtube.com/playlist?list=... أو رابط PDF خارجي">
+                  <input type="url" id="resUrl" required placeholder="https://www.youtube.com/playlist?list=... أو رابط PDF">
                 </div>
                 <div class="form-group full-width">
                   <label>وصف مختصر (اختياري)</label>
                   <input type="text" id="resDesc" placeholder="مثال: شرح ممتاز لمسائل الموحدات والمحولات">
                 </div>
                 <div class="form-actions full-width">
-                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ الرابط وإشعار الطلاب</button>
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ الرابط</button>
                   <button type="button" class="btn btn-outline hidden" id="cancelResEditBtn" onclick="resetResourceForm()">إلغاء التعديل</button>
                 </div>
               </form>
@@ -705,7 +880,7 @@
             </div>
           </div>
 
-          <!-- إدارة البرامج الهندسية -->
+          <!-- إدارة البرامج الهندسية (Super Admin فقط) -->
           <div id="admintab-software" class="admintab-panel hidden">
             <div class="admin-card">
               <h4 id="swFormTitle"><i class="fa-solid fa-microchip"></i> إضافة برنامج هندسي جديد</h4>
@@ -742,7 +917,7 @@
                   <textarea id="swDesc" rows="2" placeholder="مثال: يستخدم في محاكاة دوائر إلكترونيات القوى ورسم الموجات..."></textarea>
                 </div>
                 <div class="form-actions full-width">
-                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ البرنامج وإشعار الطلاب</button>
+                  <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ البرنامج</button>
                   <button type="button" class="btn btn-outline hidden" id="cancelSwEditBtn" onclick="resetSoftwareForm()">إلغاء التعديل</button>
                 </div>
               </form>
@@ -757,7 +932,7 @@
             </div>
           </div>
 
-          <!-- إدارة المستخدمين + إرسال إشعار فوري للطلاب -->
+          <!-- إدارة المستخدمين والصلاحيات الدقيقة + بث الإشعارات (Super Admin فقط) -->
           <div id="admintab-users" class="admintab-panel hidden">
             <div class="admin-card">
               <h4><i class="fa-solid fa-bullhorn"></i> إرسال إشعار فوري لهواتف جميع الطلاب</h4>
@@ -779,7 +954,13 @@
             <div class="table-responsive">
               <table class="data-table">
                 <thead>
-                  <tr><th>الاسم</th><th>البريد الإلكتروني</th><th>الصلاحية</th><th>الحالة</th><th>إجراءات</th></tr>
+                  <tr>
+                    <th>المستخدم</th>
+                    <th>الصلاحية والمواد المسؤولة</th>
+                    <th>الكورسات</th>
+                    <th>الحالة</th>
+                    <th>إجراءات</th>
+                  </tr>
                 </thead>
                 <tbody id="adminUsersTbody"></tbody>
               </table>
@@ -794,6 +975,9 @@
       <button class="mobile-nav-item active" data-page="home" onclick="navigateTo('home')">
         <i class="fa-solid fa-house"></i><span>الرئيسية</span>
       </button>
+      <button class="mobile-nav-item" data-page="portal" onclick="navigateTo('portal')">
+        <i class="fa-solid fa-graduation-cap"></i><span>صفحتي</span>
+      </button>
       <button class="mobile-nav-item" data-page="schedule" onclick="navigateTo('schedule')">
         <i class="fa-solid fa-table-list"></i><span>الجدول</span>
       </button>
@@ -807,6 +991,70 @@
         <i class="fa-solid fa-sliders"></i><span>الأدمن</span>
       </button>
     </nav>
+  </div>
+
+  <!-- نافذة تعديل صلاحيات المستخدم (تحديد مواد الأدمن + صلاحية الكورسات) -->
+  <div id="permissionsModal" class="modal-overlay hidden" onclick="closePermissionsModal()">
+    <div class="modal-container modal-md" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h4><i class="fa-solid fa-user-shield" style="color:var(--primary)"></i> صلاحيات المستخدم والمواد</h4>
+        <button class="icon-btn" onclick="closePermissionsModal()"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-form-body">
+        <div id="permUserHeader" class="perm-user-banner"></div>
+        <form id="permissionsForm" onsubmit="handleSaveUserPermissions(event)">
+          <input type="hidden" id="permUserId">
+
+          <div class="form-group">
+            <label>مستوى الصلاحية:</label>
+            <div class="perm-role-cards">
+              <label class="perm-role-opt">
+                <input type="radio" name="permRoleMode" value="student" onchange="onPermRoleModeChange()">
+                <div>
+                  <strong>طالب عادي</strong>
+                  <small>تصفح ومذاكرة وصفحته الشخصية فقط</small>
+                </div>
+              </label>
+              <label class="perm-role-opt">
+                <input type="radio" name="permRoleMode" value="subject_admin" onchange="onPermRoleModeChange()">
+                <div>
+                  <strong>أدمن على مواد محددة</strong>
+                  <small>إدارة المواعيد والملفات والفيديوهات للمواد المختارة فقط</small>
+                </div>
+              </label>
+              <label class="perm-role-opt">
+                <input type="radio" name="permRoleMode" value="super_admin" onchange="onPermRoleModeChange()">
+                <div>
+                  <strong>مسؤول كامل (Super Admin)</strong>
+                  <small>صلاحية كاملة على كل المواد والمستخدمين والإعدادات</small>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-group hidden" id="permSubjectsBox">
+            <label>حدد المواد التي يكون أدمن عليها:</label>
+            <div id="permSubjectsChecklist" class="perm-subjects-grid"></div>
+          </div>
+
+          <div class="form-group perm-courses-box">
+            <label class="checkbox-inline" style="width:100%;justify-content:space-between;">
+              <span>
+                <i class="fa-solid fa-lock-open" style="color:var(--accent)"></i>
+                <strong>السماح بظهور قسم الكورسات (ملفات وفيديوهات ومواعيد الكورسات)</strong>
+              </span>
+              <input type="checkbox" id="permCanViewCourses" class="switch-checkbox">
+            </label>
+          </div>
+
+          <div class="modal-form-actions">
+            <button type="submit" class="btn btn-primary btn-block">
+              <i class="fa-solid fa-floppy-disk"></i> حفظ الصلاحيات
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 
   <!-- نافذة ضبط المنبه والتذكير للموعد -->
