@@ -1,5 +1,10 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbweDiY7uinVooKWMujU-5MoOqJy8ZK06cxNHZ28LGw0mZd-AQDmVKY084gPZBWPSliU/exec';
-const CACHE_STORAGE_KEY = 'epse_app_cache_v4';
+const CACHE_STORAGE_KEY = 'epse_app_cache_v6';
+const SOUND_PREF_KEY = 'epse_sound_enabled_v6';
+const CHAT_SEEN_KEY = 'epse_chat_seen_v6';
+const MANUAL_FIREBASE_CONFIG = null; // اختياري: يمكنك ضبط إعدادات Firebase مباشرة من لوحة الأدمن
+const THEME_STORAGE_KEY = 'uni_theme_v5';
+const NOTIF_SEEN_KEY = 'epse_notif_last_seen_v5';
 
 /* ============================================================================
  * لائحة مادة (16) — نظام الساعات المعتمدة (كلية الهندسة جامعة طنطا)
@@ -28,14 +33,22 @@ const APP_STATE = {
   videos: [],
   resources: [],
   software: [],
+  notifications: [],
+  appUpdate: null,
+  firebaseConfig: null,
+  enrolledCounts: {},
+  knownNotifMaxTs: 0,
+  updatePromptShownCode: null,
   progressSet: new Set(),
   users: [],
   studentProfile: {
     selectedSubjects: [],
     semesters: []
   },
-  scopeMode: 'mine', // 'mine' = موادي المختارة | 'all' = كل مواد الدفعة
+  scopeMode: 'mine',
   currentPage: 'home',
+  notifFilter: 'all',
+  onboardingCheckedThisLoad: false,
   selectedSubjectId: null,
   selectedAlarmEvent: null,
   countdownInterval: null
@@ -69,10 +82,11 @@ async function callApi(action, payload = {}) {
 }
 
 /* ============================================================================
- * التشغيل الفوري فائق السرعة (0ms من الكاش المحلي + تحديث صامت في الخلفية)
+ * التشغيل الفوري فائق السرعة (الوضع النهاري أساسي + كاش محلي + تحديث صامت)
  * ============================================================================ */
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
+  initSoundEngine();
   renderRegulationRefTable();
 
   if ('serviceWorker' in navigator) {
@@ -89,6 +103,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  window.addEventListener('hashchange', handleInitialHashRoute);
+
   if (APP_STATE.token) {
     const hydrated = hydrateFromLocalCache();
     loadAppData(!hydrated);
@@ -104,7 +120,7 @@ function hydrateFromLocalCache() {
     const cached = JSON.parse(raw);
     if (!cached || cached._token !== APP_STATE.token || !cached.user) return false;
 
-    applyAppDataToState(cached);
+    applyAppDataToState(cached, false);
     document.getElementById('authSection').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
     handleInitialHashRoute();
@@ -147,17 +163,18 @@ function setSyncState(syncing) {
   if (txt) txt.textContent = syncing ? 'جاري المزامنة...' : 'متصل ومحدّث';
 }
 
+/* الوضع النهاري هو الأساسي افتراضياً */
 function initTheme() {
-  const saved = localStorage.getItem('uni_theme') || 'dark';
+  const saved = localStorage.getItem(THEME_STORAGE_KEY) || 'light';
   document.documentElement.setAttribute('data-theme', saved);
   updateThemeIcon(saved);
 }
 
 function toggleTheme() {
-  const current = document.documentElement.getAttribute('data-theme') || 'dark';
-  const next = current === 'dark' ? 'light' : 'dark';
+  const current = document.documentElement.getAttribute('data-theme') || 'light';
+  const next = current === 'light' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem('uni_theme', next);
+  localStorage.setItem(THEME_STORAGE_KEY, next);
   updateThemeIcon(next);
 }
 
@@ -167,6 +184,10 @@ function updateThemeIcon(theme) {
     btn.innerHTML = theme === 'dark'
       ? '<i class="fa-solid fa-sun"></i>'
       : '<i class="fa-solid fa-moon"></i>';
+  }
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', theme === 'dark' ? '#0f172a' : '#f5f7fa');
   }
 }
 
@@ -361,7 +382,7 @@ function openAlarmModal(eventId) {
   document.getElementById('alarmEventSummary').innerHTML =
     `<strong>${escapeHtml(ev.Type)} — ${escapeHtml(subName)}</strong>` +
     `<div>${escapeHtml(ev.DayName || '')} ${escapeHtml(ev.Date)} | الساعة ${escapeHtml(formatArabicTime(ev.Time))}</div>` +
-    (ev.ExamScope ? `<div style="margin-top:4px;color:var(--accent);font-weight:700;">المقرر: ${escapeHtml(ev.ExamScope)}</div>` : '');
+    (ev.ExamScope ? `<div style="margin-top:4px;color:var(--primary);font-weight:700;">المقرر: ${escapeHtml(ev.ExamScope)}</div>` : '');
 
   let suggested = '07:30';
   if (ev.Time && ev.Time.includes(':')) {
@@ -405,10 +426,10 @@ function triggerAppNotificationReminder() {
   const triggerDt = new Date(evDate.getFullYear(), evDate.getMonth(), evDate.getDate(), hh, mm, 0);
   if (triggerDt.getTime() <= Date.now()) triggerDt.setTime(Date.now() + 60 * 1000);
 
-  const title = `⏰ تذكير: ${ev.Type} — ${subName}`;
+  const title = `تذكير: ${ev.Type} — ${subName}`;
   const body = ev.Type === 'تسليم تقرير'
-    ? `انت عملت التقرير ده ولا لسه؟ موعد التسليم ${ev.Date} الساعة ${formatArabicTime(ev.Time)}. ${ev.ExamScope || ''}`
-    : `استعد! موعد ${ev.Type} يوم ${ev.DayName || ''} ${ev.Date} الساعة ${formatArabicTime(ev.Time)}. ${ev.ExamScope || ''}`;
+    ? `هل أنجزت التقرير المطلوب؟ موعد التسليم ${ev.Date} الساعة ${formatArabicTime(ev.Time)}. ${ev.ExamScope || ''}`
+    : `استعد لموعد ${ev.Type} يوم ${ev.DayName || ''} ${ev.Date} الساعة ${formatArabicTime(ev.Time)}. ${ev.ExamScope || ''}`;
 
   if (window.AndroidApp && typeof window.AndroidApp.scheduleEventReminder === 'function') {
     window.AndroidApp.scheduleEventReminder(ev.ID, title, body, triggerDt.getTime());
@@ -465,6 +486,373 @@ function buildGoogleCalendarUrl(ev) {
 }
 
 /* ============================================================================
+ * أخذ صورة عالية الدقة لجدول أهم المواعيد والامتحانات (ويب + تطبيق أندرويد)
+ * ============================================================================ */
+function getEventsListForCapture(source) {
+  const now = Date.now();
+  if (source === 'portal') {
+    const selected = getEffectiveSelectedSubjectIds();
+    const base = selected.length > 0
+      ? APP_STATE.events.filter(ev => selected.includes(ev.SubjectID))
+      : APP_STATE.events;
+    return base
+      .map(ev => ({ ...ev, _dt: parseEventDateTime(ev.Date, ev.Time) }))
+      .filter(ev => ev._dt.getTime() >= now - 3600000)
+      .sort((a, b) => a._dt - b._dt);
+  }
+  if (source === 'schedule') {
+    const subFilter = document.getElementById('filterEventSubject').value;
+    const typeFilter = document.getElementById('filterEventType').value;
+    const showPast = document.getElementById('filterShowPast').checked;
+    return getVisibleEventsForUser(false)
+      .map(ev => ({ ...ev, _dt: parseEventDateTime(ev.Date, ev.Time) }))
+      .filter(ev => {
+        if (subFilter !== 'ALL' && ev.SubjectID !== subFilter) return false;
+        if (typeFilter !== 'ALL' && ev.Type !== typeFilter) return false;
+        if (!showPast && ev._dt.getTime() < now - 3600000) return false;
+        return true;
+      })
+      .sort((a, b) => a._dt - b._dt);
+  }
+  return getSortedUpcomingEvents(true).slice(0, 20);
+}
+
+async function captureScheduleAsImage(source = 'home') {
+  if (typeof html2canvas === 'undefined') {
+    return showToast('مكتبة حفظ الصور لم تُحمّل بعد، يرجى التحقق من الاتصال.', 'error');
+  }
+
+  const eventsList = getEventsListForCapture(source);
+  if (!eventsList || eventsList.length === 0) {
+    return showToast('لا توجد مواعيد في الجدول لأخذ صورة لها.', 'info');
+  }
+
+  showLoader('جاري تجهيز صورة الجدول بجودة عالية...');
+
+  const todayStr = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+  const selectedIds = getEffectiveSelectedSubjectIds();
+  const scopeLabel = (APP_STATE.scopeMode === 'all' || selectedIds.length === 0)
+    ? 'جميع مواد الدفعة'
+    : `المواد المسجلة (${selectedIds.length} مواد)`;
+
+  const titleMap = {
+    home: 'جدول أهم المواعيد والامتحانات القادمة',
+    schedule: 'الجدول الدراسي والامتحانات',
+    portal: 'جدولي الدراسي الشخصي'
+  };
+
+  const rowsHtml = eventsList.map(ev => {
+    const sub = getSubjectObj(ev.SubjectID);
+    const subName = sub ? sub.Name : 'مادة غير معروفة';
+    const subCode = sub && sub.Code ? ` (${sub.Code})` : '';
+    const scopeText = ev.ExamScope ? escapeHtml(ev.ExamScope) : '—';
+    const notesHtml = ev.Notes ? `<div style="margin-top:4px;font-size:0.76rem;color:#64748b;">ملاحظة: ${escapeHtml(ev.Notes)}</div>` : '';
+    return `
+      <tr>
+        <td style="white-space:nowrap;"><strong>${escapeHtml(ev.DayName || '—')}</strong><br><span style="color:#64748b;font-size:0.78rem;">${escapeHtml(ev.Date)}</span></td>
+        <td style="white-space:nowrap;font-weight:700;">${escapeHtml(formatArabicTime(ev.Time))}</td>
+        <td><strong>${escapeHtml(subName)}</strong><span style="color:#64748b;font-size:0.76rem;">${escapeHtml(subCode)}</span></td>
+        <td style="white-space:nowrap;"><span class="badge ${getEventBadgeClass(ev.Type)}">${escapeHtml(ev.Type)}</span></td>
+        <td>${scopeText}${notesHtml}</td>
+      </tr>`;
+  }).join('');
+
+  const poster = document.createElement('div');
+  poster.className = 'schedule-export-poster';
+  poster.innerHTML = `
+    <div class="export-poster-head">
+      <div class="export-poster-brand">
+        <img src="logo.png" alt="الشعار">
+        <div>
+          <h2>${titleMap[source] || 'جدول المواعيد والامتحانات'}</h2>
+          <p>منصة هندسة الطاقة والنظم الكهربية — كلية الهندسة جامعة طنطا</p>
+        </div>
+      </div>
+      <div class="export-poster-meta">
+        <div>الطالب: ${escapeHtml(APP_STATE.user ? APP_STATE.user.name : '')}</div>
+        <div>النطاق: ${escapeHtml(scopeLabel)}</div>
+        <div>تاريخ الصورة: ${todayStr}</div>
+      </div>
+    </div>
+    <table class="export-poster-table">
+      <thead>
+        <tr>
+          <th>اليوم والتاريخ</th>
+          <th>الوقت</th>
+          <th>المادة</th>
+          <th>النوع</th>
+          <th>الجزء المقرر / المطلوب</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+    <div class="export-poster-foot">
+      <span>عدد المواعيد بالجدول: ${eventsList.length}</span>
+      <span>energy-2027.vercel.app</span>
+    </div>
+  `;
+
+  document.body.appendChild(poster);
+
+  try {
+    await new Promise(r => setTimeout(r, 120));
+    const canvas = await html2canvas(poster, {
+      scale: 2,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      logging: false
+    });
+    poster.remove();
+    hideLoader();
+
+    const dataUrl = canvas.toDataURL('image/png');
+    const fileDate = new Date().toISOString().slice(0, 10);
+    const fileName = `schedule-energy-2027-${fileDate}.png`;
+
+    if (window.AndroidApp && typeof window.AndroidApp.saveImageFromBase64 === 'function') {
+      const base64Only = dataUrl.split(',')[1];
+      window.AndroidApp.saveImageFromBase64(base64Only, fileName);
+      showToast('تم حفظ صورة الجدول في معرض الصور (Pictures/Energy-2027) بنجاح!', 'success');
+      return;
+    }
+
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    showToast('تم حفظ صورة الجدول على جهازك بنجاح!', 'success');
+  } catch (err) {
+    poster.remove();
+    hideLoader();
+    showToast('تعذر حفظ الصورة: ' + err.message, 'error');
+  }
+}
+
+/* ============================================================================
+ * سجل الإشعارات المرسلة المحفوظة (الزر العلوي + النافذة + جدول الأدمن)
+ * ============================================================================ */
+function getLastSeenNotifTime() {
+  return Number(localStorage.getItem(NOTIF_SEEN_KEY) || 0);
+}
+
+function updateNotificationsBadge() {
+  const lastSeen = getLastSeenNotifTime();
+  const unread = (APP_STATE.notifications || []).filter(n => Number(n.Timestamp || 0) > lastSeen).length;
+  const badge = document.getElementById('notifUnreadBadge');
+  if (!badge) return;
+  badge.textContent = unread > 99 ? '99+' : String(unread);
+  badge.classList.toggle('hidden', unread === 0);
+}
+
+function openNotificationsModal() {
+  renderNotificationsModalList();
+  document.getElementById('notificationsModal').classList.remove('hidden');
+  markAllNotificationsRead(true);
+}
+
+function closeNotificationsModal() {
+  document.getElementById('notificationsModal').classList.add('hidden');
+}
+
+function setNotifFilter(filterType) {
+  APP_STATE.notifFilter = filterType;
+  document.querySelectorAll('.notif-filter-chip').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.nfilter === filterType);
+  });
+  renderNotificationsModalList();
+}
+
+function markAllNotificationsRead(silent = false) {
+  const newest = (APP_STATE.notifications || []).reduce((max, n) => Math.max(max, Number(n.Timestamp || 0)), Date.now());
+  localStorage.setItem(NOTIF_SEEN_KEY, String(newest));
+  updateNotificationsBadge();
+  if (!silent) {
+    renderNotificationsModalList();
+    showToast('تم تحديد جميع الإشعارات كمقروءة.', 'info');
+  }
+}
+
+function getNotifIconClass(type) {
+  const map = {
+    announcement: 'fa-solid fa-bullhorn',
+    event: 'fa-regular fa-calendar-check',
+    file: 'fa-regular fa-file-pdf',
+    video: 'fa-solid fa-circle-play',
+    resource: 'fa-solid fa-link',
+    software: 'fa-solid fa-microchip',
+    subject: 'fa-solid fa-book-open'
+  };
+  return map[type] || 'fa-regular fa-bell';
+}
+
+function renderNotificationsModalList() {
+  const box = document.getElementById('notificationsModalList');
+  const countEl = document.getElementById('notificationsCountLabel');
+  const lastSeen = getLastSeenNotifTime();
+  const filter = APP_STATE.notifFilter || 'all';
+
+  const list = (APP_STATE.notifications || []).filter(n => {
+    if (filter === 'all') return true;
+    if (filter === 'announcement') return n.Type === 'announcement';
+    if (filter === 'event') return n.Type === 'event';
+    if (filter === 'content') return ['file', 'video', 'resource', 'software', 'subject'].includes(n.Type);
+    return true;
+  });
+
+  if (countEl) countEl.textContent = `${list.length} إشعار محفوظ`;
+
+  if (!list.length) {
+    box.innerHTML = '<div class="empty-state"><i class="fa-regular fa-bell-slash"></i><p>لا توجد إشعارات محفوظة في هذا القسم حتى الآن.</p></div>';
+    return;
+  }
+
+  box.innerHTML = list.map(n => {
+    const isUnread = Number(n.Timestamp || 0) > lastSeen;
+    const target = n.TargetPage || 'home';
+    return `
+      <div class="notif-item-card type-${escapeHtml(n.Type || 'update')} ${isUnread ? 'unread' : ''}"
+           onclick="closeNotificationsModal(); navigateTo('${escapeJsArg(target)}');">
+        <div class="notif-item-icon"><i class="${getNotifIconClass(n.Type)}"></i></div>
+        <div class="notif-item-content">
+          <div class="notif-item-head">
+            <strong>${escapeHtml(n.Title)}</strong>
+            <time>${escapeHtml(n.CreatedAt || '')}</time>
+          </div>
+          <p>${escapeHtml(n.Body)}</p>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function deleteNotification(notifId) {
+  if (!confirm('هل تريد حذف هذا الإشعار من السجل نهائياً؟')) return;
+  showLoader('جاري حذف الإشعار...');
+  try {
+    const res = await callApi('deleteNotification', { id: notifId });
+    hideLoader();
+    showToast(res.message, res.success ? 'success' : 'error');
+    if (res.success) loadAppData(false);
+  } catch (err) {
+    hideLoader();
+    showToast(err.message, 'error');
+  }
+}
+
+/* ============================================================================
+ * نافذة تحديد المواد الترحيبية عند أول دخول (Onboarding Modal)
+ * ============================================================================ */
+function checkAndPromptSubjectSelection() {
+  if (APP_STATE.onboardingCheckedThisLoad) return;
+  APP_STATE.onboardingCheckedThisLoad = true;
+
+  const selected = getEffectiveSelectedSubjectIds();
+  const dismissed = sessionStorage.getItem('epse_onboarding_dismissed') === '1';
+
+  if (APP_STATE.subjects.length > 0 && selected.length === 0 && !dismissed) {
+    openOnboardingSubjectsModal(false);
+  }
+}
+
+function openOnboardingSubjectsModal(manual = false) {
+  if (manual) sessionStorage.removeItem('epse_onboarding_dismissed');
+  const uName = document.getElementById('onboardingUserName');
+  if (uName && APP_STATE.user) uName.textContent = APP_STATE.user.name;
+
+  const searchEl = document.getElementById('onboardingSearchInput');
+  if (searchEl) searchEl.value = '';
+
+  renderOnboardingSubjectsGrid();
+  document.getElementById('onboardingSubjectsModal').classList.remove('hidden');
+}
+
+function dismissOnboardingSubjects() {
+  sessionStorage.setItem('epse_onboarding_dismissed', '1');
+  document.getElementById('onboardingSubjectsModal').classList.add('hidden');
+}
+
+function renderOnboardingSubjectsGrid() {
+  const grid = document.getElementById('onboardingSubjectsGrid');
+  if (!APP_STATE.subjects.length) {
+    grid.innerHTML = '<div class="empty-state full-width"><p>لا توجد مواد مضافة حالياً.</p></div>';
+    return;
+  }
+
+  const selectedSet = new Set(APP_STATE.studentProfile.selectedSubjects || []);
+  grid.innerHTML = APP_STATE.subjects.map(sub => {
+    const isSel = selectedSet.has(sub.ID);
+    const p = calcSubjectProgress(sub.ID);
+    return `
+      <label class="subject-pick-card onboarding-pick-item ${isSel ? 'selected' : ''}"
+             data-search="${escapeHtml((sub.Name + ' ' + (sub.Code || '')).toLowerCase())}"
+             onclick="setTimeout(syncOnboardingVisuals, 0)">
+        <input type="checkbox" class="onboarding-sub-cb" value="${sub.ID}" ${isSel ? 'checked' : ''}>
+        <span class="pick-check-indicator"><i class="fa-solid fa-check"></i></span>
+        <div class="pick-card-body">
+          <strong>${escapeHtml(sub.Name)}</strong>
+          <div class="pick-card-meta">
+            ${sub.Code ? `<span class="pick-code-tag">${escapeHtml(sub.Code)}</span>` : ''}
+            <span>${p.filesCount} ملف</span>
+            <span>${p.videosCount} فيديو</span>
+          </div>
+        </div>
+      </label>`;
+  }).join('');
+
+  syncOnboardingVisuals();
+}
+
+function filterOnboardingSubjects() {
+  const q = (document.getElementById('onboardingSearchInput').value || '').trim().toLowerCase();
+  document.querySelectorAll('.onboarding-pick-item').forEach(card => {
+    const txt = card.dataset.search || '';
+    card.classList.toggle('hidden', q !== '' && !txt.includes(q));
+  });
+}
+
+function syncOnboardingVisuals() {
+  let count = 0;
+  document.querySelectorAll('.onboarding-sub-cb').forEach(cb => {
+    const card = cb.closest('.subject-pick-card');
+    if (card) card.classList.toggle('selected', cb.checked);
+    if (cb.checked) count++;
+  });
+  const badge = document.getElementById('onboardingCountBadge');
+  if (badge) badge.textContent = `تم اختيار ${count} مادة`;
+}
+
+function selectAllOnboardingSubjects(checked) {
+  document.querySelectorAll('.onboarding-pick-item:not(.hidden) .onboarding-sub-cb').forEach(cb => {
+    cb.checked = checked;
+  });
+  syncOnboardingVisuals();
+}
+
+async function saveOnboardingSubjects() {
+  const chosen = Array.from(document.querySelectorAll('.onboarding-sub-cb:checked')).map(cb => cb.value);
+  if (chosen.length === 0) {
+    return showToast('اختر مادة واحدة على الأقل، أو اضغط "تخطي الآن" لعرض كل المواد.', 'info');
+  }
+
+  APP_STATE.studentProfile.selectedSubjects = chosen;
+  persistCurrentStateToCache();
+  document.getElementById('onboardingSubjectsModal').classList.add('hidden');
+  populateFilterSubjectDropdown();
+  renderAllViews();
+
+  showLoader('جاري حفظ موادك المسجلة...');
+  try {
+    const res = await callApi('saveStudentProfile', { selectedSubjects: chosen });
+    hideLoader();
+    showToast(res.success ? `تم حفظ (${chosen.length}) مادة وتخصيص المنصة لك بنجاح!` : res.message, res.success ? 'success' : 'error');
+  } catch (err) {
+    hideLoader();
+    showToast('تم الحفظ محلياً، وتعذر الحفظ السحابي: ' + err.message, 'error');
+  }
+}
+
+/* ============================================================================
  * تسجيل الدخول وإنشاء الحساب
  * ============================================================================ */
 function switchAuthTab(tab) {
@@ -492,6 +880,8 @@ async function handleLogin(e) {
     hideLoader();
     if (res.success) {
       APP_STATE.token = res.token;
+      APP_STATE.onboardingCheckedThisLoad = false;
+      sessionStorage.removeItem('epse_onboarding_dismissed');
       localStorage.setItem('uni_session_token', res.token);
       showToast('أهلاً بك ' + res.user.name, 'success');
       loadAppData(true);
@@ -532,8 +922,11 @@ function handleLogout() {
   const oldToken = APP_STATE.token;
   localStorage.removeItem('uni_session_token');
   localStorage.removeItem(CACHE_STORAGE_KEY);
+  sessionStorage.removeItem('epse_onboarding_dismissed');
   APP_STATE.token = '';
   APP_STATE.user = null;
+  APP_STATE.onboardingCheckedThisLoad = false;
+  teardownAllFirebaseChatListeners();
   showAuthScreen();
   if (oldToken) {
     fetch(API_URL, {
@@ -549,7 +942,7 @@ function handleLogout() {
 /* ============================================================================
  * تحميل البيانات وتحديث الواجهة
  * ============================================================================ */
-function applyAppDataToState(res) {
+function applyAppDataToState(res, allowOnboardingPrompt = true) {
   APP_STATE.user = res.user;
   APP_STATE.subjects = res.subjects || [];
   APP_STATE.events = res.events || [];
@@ -557,6 +950,18 @@ function applyAppDataToState(res) {
   APP_STATE.videos = res.videos || [];
   APP_STATE.resources = res.resources || [];
   APP_STATE.software = res.software || [];
+  const nextNotifs = res.notifications || [];
+  const nextMaxTs = nextNotifs.reduce((m, n) => Math.max(m, Number(n.Timestamp || 0)), 0);
+  if (APP_STATE.knownNotifMaxTs > 0 && nextMaxTs > APP_STATE.knownNotifMaxTs) {
+    SoundEngine.playNotificationAlert();
+  }
+  if (nextMaxTs > APP_STATE.knownNotifMaxTs) {
+    APP_STATE.knownNotifMaxTs = nextMaxTs;
+  }
+  APP_STATE.notifications = nextNotifs;
+  APP_STATE.appUpdate = res.appUpdate || null;
+  APP_STATE.firebaseConfig = res.firebaseConfig || null;
+  APP_STATE.enrolledCounts = res.enrolledCounts || {};
   APP_STATE.users = res.users || [];
   APP_STATE.progressSet = new Set((res.progress || []).map(p => p.ItemType + ':' + p.ItemID));
 
@@ -570,7 +975,13 @@ function applyAppDataToState(res) {
 
   setupUserShell();
   populateSubjectDropdowns();
+  initFirebaseChatIfConfigured();
   renderAllViews();
+
+  evaluateAppUpdateUI(allowOnboardingPrompt);
+  if (allowOnboardingPrompt) {
+    checkAndPromptSubjectSelection();
+  }
 }
 
 async function loadAppData(blocking = false) {
@@ -593,10 +1004,11 @@ async function loadAppData(blocking = false) {
     }
 
     saveToLocalCache(res);
-    applyAppDataToState(res);
+    applyAppDataToState(res, true);
 
     document.getElementById('authSection').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
+    handleInitialHashRoute();
   } catch (err) {
     if (blocking) hideLoader();
     setSyncState(false);
@@ -627,18 +1039,14 @@ function setupUserShell() {
   document.getElementById('dropdownUserEmail').textContent = u.email;
   document.getElementById('portalStudentName').textContent = u.name;
 
-  // إظهار لوحة الأدمن للـ Super Admin و Subject Admin
   document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !isAdmin));
-  // إخفاء تبويبات الـ Super Admin عن أدمن المواد المحددة
   document.querySelectorAll('.super-admin-only').forEach(el => el.classList.toggle('hidden', !isSuper));
 
-  // إخفاء خيارات الكورسات من الفلاتر والقوائم لمن ليس له صلاحية الكورسات
   document.querySelectorAll('.course-option').forEach(opt => {
     opt.disabled = !canCourses;
     opt.hidden = !canCourses;
   });
 
-  // بانر توضيحي لأدمن المواد المحددة
   const subAdminBanner = document.getElementById('subjectAdminBanner');
   if (isAdmin && !isSuper) {
     const names = getManageableSubjects().map(s => `<span class="perm-sub-tag">${escapeHtml(s.Name)}</span>`).join('');
@@ -662,6 +1070,9 @@ function setupUserShell() {
 
 function navigateTo(page) {
   if (page === 'admin' && !isUserAdmin()) return;
+  if (page !== 'subject-detail') {
+    detachActiveChatRoom();
+  }
   APP_STATE.currentPage = page;
 
   document.querySelectorAll('.page-section').forEach(sec => sec.classList.add('hidden'));
@@ -669,7 +1080,6 @@ function navigateTo(page) {
   if (target) target.classList.remove('hidden');
 
   if (page === 'admin') {
-    // إذا كان أدمن مواد محددة، نفتح له تبويب المواعيد افتراضياً بدلاً من تبويب المواد
     const activeTab = document.querySelector('.admin-tabs .inner-tab.active');
     if (!isUserSuperAdmin() && (!activeTab || activeTab.classList.contains('super-admin-only'))) {
       switchAdminTab('events');
@@ -697,7 +1107,7 @@ function navigateTo(page) {
 }
 
 function renderAllViews() {
-  renderUrgentBanner();
+  updateNotificationsBadge();
   renderHomePage();
   renderPortalPage();
   renderSchedulePage();
@@ -728,11 +1138,11 @@ function gradeInfoFromSymbol(sym) {
 }
 
 function getStandingFromGpa(gpa) {
-  if (gpa >= 3.7) return { text: 'امتياز', color: '#10b981' };
-  if (gpa >= 3.0) return { text: 'جيد جداً', color: '#3b82f6' };
-  if (gpa >= 2.3) return { text: 'جيد', color: '#f59e0b' };
-  if (gpa >= 2.0) return { text: 'مقبول', color: '#fb923c' };
-  if (gpa > 0)    return { text: 'إنذار أكاديمي', color: '#ef4444' };
+  if (gpa >= 3.7) return { text: 'امتياز', color: '#2c7a67' };
+  if (gpa >= 3.0) return { text: 'جيد جداً', color: '#2b547e' };
+  if (gpa >= 2.3) return { text: 'جيد', color: '#a86c1b' };
+  if (gpa >= 2.0) return { text: 'مقبول', color: '#b4742a' };
+  if (gpa > 0)    return { text: 'إنذار أكاديمي', color: '#b83b3b' };
   return { text: 'لم يُحسب بعد', color: '#94a3b8' };
 }
 
@@ -797,7 +1207,7 @@ function renderRegulationRefTable() {
   if (!tbody) return;
   tbody.innerHTML = GRADE_SCALE.map(g => `
     <tr>
-      <td><strong style="font-size:0.95rem;color:var(--primary);">${g.grade}</strong></td>
+      <td><strong style="font-size:0.94rem;color:var(--primary);">${g.grade}</strong></td>
       <td><strong>${g.points.toFixed(1)}</strong></td>
       <td>${g.rangeText}</td>
       <td>${g.label}</td>
@@ -805,7 +1215,7 @@ function renderRegulationRefTable() {
 }
 
 /* ============================================================================
- * صفحتي الدراسية (اختيار المواد + جدولي + حاسبة التقديرات + التقرير التراكمي)
+ * صفحتي الدراسية (اختيار المواد المطور + جدولي + حاسبة التقديرات + التقرير التراكمي)
  * ============================================================================ */
 function switchPortalTab(tabName) {
   document.querySelectorAll('.portal-tabs .inner-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.portaltab === tabName));
@@ -818,7 +1228,6 @@ function renderPortalPage() {
   const summary = computeTranscriptSummary();
   const selectedIds = getEffectiveSelectedSubjectIds();
 
-  // تحديث مؤشرات الـ GPA في كل المنصة (الشريط الجانبي + الرئيسية + صفحتي)
   const cgpaText = summary.cgpa.toFixed(2);
   document.getElementById('portalSelectedCount').textContent = selectedIds.length || APP_STATE.subjects.length;
   document.getElementById('portalTotalHours').textContent = summary.totalHours;
@@ -831,7 +1240,6 @@ function renderPortalPage() {
   document.getElementById('sidebarGpaValue').textContent = cgpaText;
   document.getElementById('sidebarGpaGrade').textContent = summary.standing.text;
 
-  // تحديث الدائرة المتحركة SVG (المحيط = 2 * pi * 50 = 314.16)
   const ring = document.getElementById('portalGpaRing');
   if (ring) {
     const pct = Math.min(1, Math.max(0, summary.cgpa / 4.0));
@@ -854,22 +1262,37 @@ function renderMySubjectsPicker() {
   const selectedSet = new Set(APP_STATE.studentProfile.selectedSubjects || []);
   grid.innerHTML = APP_STATE.subjects.map(sub => {
     const isSel = selectedSet.has(sub.ID);
+    const p = calcSubjectProgress(sub.ID);
     return `
-      <label class="picker-card ${isSel ? 'selected' : ''}" onclick="setTimeout(syncPickerVisuals, 0)">
+      <label class="subject-pick-card ${isSel ? 'selected' : ''}" onclick="setTimeout(syncPickerVisuals, 0)">
         <input type="checkbox" class="my-sub-checkbox" value="${sub.ID}" ${isSel ? 'checked' : ''}>
-        <div class="picker-card-text">
+        <span class="pick-check-indicator"><i class="fa-solid fa-check"></i></span>
+        <div class="pick-card-body">
           <strong>${escapeHtml(sub.Name)}</strong>
-          ${sub.Code ? `<small>${escapeHtml(sub.Code)}</small>` : ''}
+          <div class="pick-card-meta">
+            ${sub.Code ? `<span class="pick-code-tag">${escapeHtml(sub.Code)}</span>` : ''}
+            <span>${p.filesCount} ملف</span>
+            <span>${p.videosCount} فيديو</span>
+          </div>
         </div>
       </label>`;
   }).join('');
+  syncPickerVisuals();
 }
 
 function syncPickerVisuals() {
+  let count = 0;
   document.querySelectorAll('.my-sub-checkbox').forEach(cb => {
-    const card = cb.closest('.picker-card');
+    const card = cb.closest('.subject-pick-card');
     if (card) card.classList.toggle('selected', cb.checked);
+    if (cb.checked) count++;
   });
+  const counterEl = document.getElementById('portalPickerCounter');
+  if (counterEl) {
+    counterEl.textContent = count > 0
+      ? `تم اختيار ${count} من ${APP_STATE.subjects.length} مادة — اضغط "حفظ موادي" لتطبيق التخصيص`
+      : 'اختر المواد التي تدرسها حالياً لتنظيم جدولك ومكتبتك';
+  }
 }
 
 function selectAllMySubjects(checked) {
@@ -882,7 +1305,6 @@ async function saveMySelectedSubjects() {
   APP_STATE.studentProfile.selectedSubjects = chosen;
   persistCurrentStateToCache();
 
-  // تحديث فوري لكل الصفحات بناءً على المواد المختارة
   populateFilterSubjectDropdown();
   renderAllViews();
 
@@ -920,7 +1342,6 @@ function renderPortalMySchedule() {
 function renderSemestersEditor() {
   const container = document.getElementById('semestersContainer');
   const summary = computeTranscriptSummary();
-  const gradeOptions = GRADE_SCALE.map(g => `<option value="${g.grade}">${g.grade} (${g.points.toFixed(1)})</option>`).join('');
 
   container.innerHTML = summary.semesters.map((sem, sIdx) => `
     <div class="semester-card">
@@ -1106,7 +1527,7 @@ async function saveTranscriptToCloud() {
   }
 }
 
-/* --- التقرير التراكمي الشامل (مطابق لمعادلات وجداول اللائحة) --- */
+/* --- التقرير التراكمي الشامل --- */
 function renderCumulativeReport() {
   const box = document.getElementById('cumulativeReportSheet');
   if (!box || !APP_STATE.user) return;
@@ -1144,7 +1565,7 @@ function renderCumulativeReport() {
             </thead>
             <tbody>
               ${rowsHtml}
-              <tr style="background:var(--primary-soft);font-weight:900;">
+              <tr style="background:var(--primary-soft);font-weight:800;">
                 <td>الإجمالي (Total)</td>
                 <td style="text-align:center;">${sem.totalHours}</td>
                 <td></td>
@@ -1155,7 +1576,7 @@ function renderCumulativeReport() {
           </table>
         </div>
         <div class="transcript-formula-box">
-          متوسط نقاط التقدير الفصلي (Semester GPA) = مجموع نقاط الفصل (${sem.totalPoints.toFixed(2)}) ÷ مجموع ساعات الفصل (${sem.totalHours}) = <strong style="color:var(--primary);font-size:1.05rem;">${sem.gpa.toFixed(2)}</strong>
+          متوسط نقاط التقدير الفصلي (Semester GPA) = مجموع نقاط الفصل (${sem.totalPoints.toFixed(2)}) ÷ مجموع ساعات الفصل (${sem.totalHours}) = <strong style="color:var(--primary);font-size:1rem;">${sem.gpa.toFixed(2)}</strong>
         </div>
       </div>`;
   }).join('');
@@ -1181,13 +1602,12 @@ function renderCumulativeReport() {
 
     ${semBlocksHtml}
 
-    <div class="transcript-formula-box" style="border-right-color:var(--accent);">
+    <div class="transcript-formula-box">
       <div><strong>متوسط نقاط التقدير التراكمي (Cumulative GPA):</strong></div>
       <div style="margin-top:4px;">
-        = (مجموع نقاط جميع المقررات المسجلة) ÷ (مجموع الساعات المعتمدة المسجلة)
         = (${pointsBreakdown}) ÷ (${hoursBreakdown})
         = (${summary.totalPoints.toFixed(2)}) ÷ (${summary.totalHours})
-        = <strong style="color:var(--accent);font-size:1.15rem;">${summary.cgpa.toFixed(2)}</strong> (${summary.standing.text})
+        = <strong style="color:var(--primary);font-size:1.1rem;">${summary.cgpa.toFixed(2)}</strong> (${summary.standing.text})
       </div>
     </div>
 
@@ -1221,7 +1641,7 @@ function printCumulativeReport() {
 }
 
 /* ============================================================================
- * عرض المواعيد كجدول احترافي
+ * عرض المواعيد كجدول هادئ ومنظم
  * ============================================================================ */
 function renderEventsTableHtml(eventsList, options = {}) {
   const hideSubjectCol = !!options.hideSubjectCol;
@@ -1246,7 +1666,7 @@ function renderEventsTableHtml(eventsList, options = {}) {
           <div class="cell-day">
             <strong>${escapeHtml(ev.DayName || '—')}</strong>
             <span>${escapeHtml(ev.Date)}</span>
-            ${isUrgent && !isDone ? `<span class="badge-urgent"><i class="fa-solid fa-bell"></i> متبقي ${escapeHtml(formatRemainingArabic(dt.getTime() - now))}</span>` : ''}
+            ${isUrgent && !isDone ? `<span class="badge-urgent">متبقي ${escapeHtml(formatRemainingArabic(dt.getTime() - now))}</span>` : ''}
           </div>
         </td>
         <td>
@@ -1269,12 +1689,12 @@ function renderEventsTableHtml(eventsList, options = {}) {
         <td>
           <div class="event-row-actions">
             <button class="btn btn-outline btn-xs" onclick="openAlarmModal('${ev.ID}')" title="ضبط منبه أو تذكير">
-              <i class="fa-solid fa-bell" style="color:var(--accent)"></i> منبه
+              <i class="fa-regular fa-bell"></i> منبه
             </button>
             ${isAssessment ? `
             <button class="done-toggle-btn ${isDone ? 'is-done' : ''}" onclick="toggleEventDone('${ev.ID}', ${!isDone})" title="تحديد حالة الإنجاز">
               <i class="fa-solid ${isDone ? 'fa-circle-check' : 'fa-regular fa-circle'}"></i>
-              <span>${isDone ? 'خلصته' : 'عملته؟'}</span>
+              <span>${isDone ? 'تم' : 'إنجاز؟'}</span>
             </button>` : ''}
           </div>
         </td>
@@ -1314,7 +1734,7 @@ async function toggleEventDone(eventId, isCompleted) {
   if (APP_STATE.currentPage === 'subject-detail' && APP_STATE.selectedSubjectId) {
     renderSubjectDetail(APP_STATE.selectedSubjectId);
   }
-  showToast(isCompleted ? 'عاش! تم تسجيل إنجاز هذا الموعد بنجاح 🎉' : 'تمت إعادة الموعد لقائمة قيد التنفيذ.', isCompleted ? 'success' : 'info');
+  showToast(isCompleted ? 'تم تسجيل إنجاز هذا الموعد بنجاح.' : 'تمت إعادة الموعد لقائمة قيد التنفيذ.', isCompleted ? 'success' : 'info');
 
   try {
     await callApi('toggleProgress', { itemType: 'Event', itemId: eventId, isCompleted });
@@ -1324,7 +1744,7 @@ async function toggleEventDone(eventId, isCompleted) {
 }
 
 /* ============================================================================
- * الصفحة الرئيسية والجدول (مُفلترة تلقائياً حسب المواد المختارة للطالب)
+ * الصفحة الرئيسية: قائمة واحدة بسيطة ومنظمة تجمع (أقرب موعد + العاجل + التقارير)
  * ============================================================================ */
 function getSortedUpcomingEvents(respectSelection = true) {
   const now = Date.now();
@@ -1333,26 +1753,6 @@ function getSortedUpcomingEvents(respectSelection = true) {
     .map(ev => ({ ...ev, _dt: parseEventDateTime(ev.Date, ev.Time) }))
     .filter(ev => ev._dt.getTime() >= now - 3600000)
     .sort((a, b) => a._dt - b._dt);
-}
-
-function renderUrgentBanner() {
-  const now = Date.now();
-  const limit48h = now + (48 * 60 * 60 * 1000);
-  const urgent = getSortedUpcomingEvents(true).filter(ev =>
-    ASSESSMENT_TYPES.includes(ev.Type) &&
-    !APP_STATE.progressSet.has('Event:' + ev.ID) &&
-    ev._dt.getTime() >= now && ev._dt.getTime() <= limit48h
-  );
-
-  const bar = document.getElementById('urgentAlertBar');
-  if (urgent.length > 0) {
-    const first = urgent[0];
-    document.getElementById('urgentAlertText').textContent =
-      `تنبيه عاجل: لديك ${urgent.length} موعد/تسليم خلال أقل من 48 ساعة! الأقرب: ${first.Type} — ${getSubjectName(first.SubjectID)} (متبقي ${formatRemainingArabic(first._dt.getTime() - now)})`;
-    bar.classList.remove('hidden');
-  } else {
-    bar.classList.add('hidden');
-  }
 }
 
 function renderHomePage() {
@@ -1364,7 +1764,7 @@ function renderHomePage() {
 
   startCountdown(nextAssessment || null);
 
-  // إظهار دعوة اختيار المواد فقط إذا لم يختر الطالب مواده بعد وتوجد مواد
+  // إظهار دعوة هادئة لاختيار المواد إذا تخطّى الطالب النافذة الترحيبية
   const promptEl = document.getElementById('setupSubjectsPrompt');
   promptEl.classList.toggle('hidden', selectedIds.length > 0 || APP_STATE.subjects.length === 0);
 
@@ -1373,32 +1773,59 @@ function renderHomePage() {
     ? `يعرض مواعيد موادك المختارة فقط (${selectedIds.length} مواد) — يمكنك التعديل من صفحتي الدراسية`
     : 'مرتبة زمنياً من الأقرب للأبعد مع الجزء المقرر لكل حدث';
 
-  // بطاقة سؤال متابعة التقرير القريب
-  const checkinBox = document.getElementById('reportCheckinCard');
-  const pendingReport = upcoming.find(ev =>
-    ev.Type === 'تسليم تقرير' &&
-    !APP_STATE.progressSet.has('Event:' + ev.ID) &&
-    ev._dt.getTime() > now &&
-    (ev._dt.getTime() - now) <= (72 * 3600000)
-  );
-  if (pendingReport) {
-    const rem = formatRemainingArabic(pendingReport._dt.getTime() - now);
-    checkinBox.innerHTML = `
-      <div class="checkin-info">
-        <h4><i class="fa-solid fa-clipboard-question" style="color:var(--warning)"></i> انت عملت تقرير "${escapeHtml(getSubjectName(pendingReport.SubjectID))}" ولا لسه؟</h4>
-        <p>متبقي <strong>${escapeHtml(rem)}</strong> على موعد التسليم (${escapeHtml(pendingReport.Date)}). ${pendingReport.ExamScope ? 'المطلوب: ' + escapeHtml(pendingReport.ExamScope) : ''}</p>
-      </div>
-      <div class="checkin-actions">
-        <button class="btn btn-success btn-sm" onclick="toggleEventDone('${pendingReport.ID}', true)">
-          <i class="fa-solid fa-check"></i> أيوة خلّصته
-        </button>
-        <button class="btn btn-outline btn-sm" onclick="openAlarmModal('${pendingReport.ID}')">
-          <i class="fa-solid fa-bell"></i> لسه، اضبط لي منبه
-        </button>
+  // بناء القائمة الموحدة للعناصر العاجلة (< 48 ساعة) + متابعة التقارير (< 72 ساعة)
+  const limit48h = now + (48 * 3600000);
+  const limit72h = now + (72 * 3600000);
+  const priorityItems = upcoming.filter(ev => {
+    if (!ASSESSMENT_TYPES.includes(ev.Type)) return false;
+    if (APP_STATE.progressSet.has('Event:' + ev.ID)) return false;
+    const t = ev._dt.getTime();
+    if (t <= now) return false;
+    const isUrgent = t <= limit48h;
+    const isPendingReport = ev.Type === 'تسليم تقرير' && t <= limit72h;
+    return isUrgent || isPendingReport;
+  });
+
+  const priorityListEl = document.getElementById('homeFocusPriorityList');
+  if (priorityItems.length === 0) {
+    priorityListEl.innerHTML = `
+      <div class="focus-quiet-empty">
+        <i class="fa-solid fa-circle-check"></i>
+        <span>لا توجد تنبيهات عاجلة خلال 48 ساعة أو تقارير معلقة حالياً — جدولك هادئ ومنظم.</span>
       </div>`;
-    checkinBox.classList.remove('hidden');
   } else {
-    checkinBox.classList.add('hidden');
+    priorityListEl.innerHTML = priorityItems.map(ev => {
+      const remMs = ev._dt.getTime() - now;
+      const isUrgent = remMs <= (48 * 3600000);
+      const isReport = ev.Type === 'تسليم تقرير';
+      const subName = getSubjectName(ev.SubjectID);
+      const rowCls = isUrgent ? 'is-urgent' : 'is-report';
+      const pillHtml = isUrgent
+        ? `<span class="focus-pill urgent">عاجل • متبقي ${escapeHtml(formatRemainingArabic(remMs))}</span>`
+        : `<span class="focus-pill report">تذكير تقرير • متبقي ${escapeHtml(formatRemainingArabic(remMs))}</span>`;
+      const descLine = isReport
+        ? `هل أنجزت التقرير المطلوب؟ موعد التسليم: ${escapeHtml(ev.DayName || '')} ${escapeHtml(ev.Date)} (${escapeHtml(formatArabicTime(ev.Time))})${ev.ExamScope ? ' — ' + escapeHtml(ev.ExamScope) : ''}`
+        : `${escapeHtml(ev.DayName || '')} ${escapeHtml(ev.Date)} — الساعة ${escapeHtml(formatArabicTime(ev.Time))}${ev.ExamScope ? ' | المقرر: ' + escapeHtml(ev.ExamScope) : ''}`;
+
+      return `
+        <div class="focus-row ${rowCls}">
+          <div class="focus-row-main">
+            <div class="focus-row-top">
+              <strong>${escapeHtml(ev.Type)} — ${escapeHtml(subName)}</strong>
+              ${pillHtml}
+            </div>
+            <div class="focus-row-sub">${descLine}</div>
+          </div>
+          <div class="focus-row-actions">
+            <button class="btn btn-success btn-xs" onclick="toggleEventDone('${ev.ID}', true)">
+              <i class="fa-solid fa-check"></i> ${isReport ? 'أنجزته' : 'تم الاستعداد'}
+            </button>
+            <button class="btn btn-outline btn-xs" onclick="openAlarmModal('${ev.ID}')">
+              <i class="fa-regular fa-bell"></i> منبه
+            </button>
+          </div>
+        </div>`;
+    }).join('');
   }
 
   document.getElementById('statSubjectsCount').textContent = mySubjects.length;
@@ -1423,11 +1850,13 @@ function startCountdown(nextEvent) {
   const titleEl = document.getElementById('countdownTitle');
   const metaEl = document.getElementById('countdownMeta');
   const scopeEl = document.getElementById('countdownScope');
+  const alarmBtn = document.getElementById('focusNextAlarmBtn');
 
   if (!nextEvent) {
     titleEl.textContent = 'لا توجد اختبارات أو تسليمات قادمة حالياً';
-    metaEl.textContent = 'استغل الوقت في مراجعة المحاضرات وتحديث تقديراتك في صفحتي الدراسية!';
+    metaEl.textContent = 'استغل الوقت في مراجعة المحاضرات وتحديث تقديراتك في صفحتي الدراسية.';
     scopeEl.classList.add('hidden');
+    if (alarmBtn) alarmBtn.classList.add('hidden');
     ['cdDays', 'cdHours', 'cdMinutes', 'cdSeconds'].forEach(id => document.getElementById(id).textContent = '00');
     return;
   }
@@ -1439,6 +1868,10 @@ function startCountdown(nextEvent) {
     scopeEl.classList.remove('hidden');
   } else {
     scopeEl.classList.add('hidden');
+  }
+  if (alarmBtn) {
+    alarmBtn.dataset.eventId = nextEvent.ID;
+    alarmBtn.classList.remove('hidden');
   }
 
   const updateTick = () => {
@@ -1512,7 +1945,7 @@ function renderHubPage() {
             </a>
             ${sw.GuideUrl ? (
               guideYt
-                ? `<button class="btn btn-outline btn-sm" onclick="openYoutubeModal('شرح تثبيت ${escapeJsArg(sw.Name)}', '${escapeJsArg(guideYt)}', '${escapeJsArg(sw.GuideUrl)}')"><i class="fa-brands fa-youtube" style="color:#dc2626"></i> شرح التثبيت</button>`
+                ? `<button class="btn btn-outline btn-sm" onclick="openYoutubeModal('شرح تثبيت ${escapeJsArg(sw.Name)}', '${escapeJsArg(guideYt)}', '${escapeJsArg(sw.GuideUrl)}')"><i class="fa-brands fa-youtube" style="color:#b93838"></i> شرح التثبيت</button>`
                 : `<a href="${escapeHtml(sw.GuideUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm"><i class="fa-solid fa-circle-info"></i> شرح التثبيت</a>`
             ) : ''}
           </div>
@@ -1538,7 +1971,7 @@ function renderHubPage() {
       <div class="hub-card extpdf-card">
         <div>
           <div class="subject-card-head">
-            <h3><i class="fa-solid fa-file-pdf" style="color:#dc2626"></i> ${escapeHtml(f.Title)}</h3>
+            <h3><i class="fa-solid fa-file-pdf" style="color:#b83b3b"></i> ${escapeHtml(f.Title)}</h3>
             <span class="code-pill amber">${escapeHtml(getSubjectName(f.SubjectID))}</span>
           </div>
           <p>${escapeHtml(f.Category)}</p>
@@ -1566,7 +1999,7 @@ function renderResourceCardHtml(r) {
     <div class="hub-card ${cardCls}">
       <div>
         <div class="subject-card-head">
-          <h3><i class="${icon}" style="color:${isPdf ? '#d97706' : '#dc2626'}"></i> ${escapeHtml(r.Title)}</h3>
+          <h3><i class="${icon}" style="color:${isPdf ? '#a86c1b' : '#b93838'}"></i> ${escapeHtml(r.Title)}</h3>
           <span class="code-pill ${pillCls}">${escapeHtml(subName)}</span>
         </div>
         <small style="color:var(--text-muted);font-weight:700;">${escapeHtml(r.ResourceType)}</small>
@@ -1611,15 +2044,18 @@ function renderSubjectsPage() {
         <div>
           <div class="subject-card-head">
             <h3>${escapeHtml(sub.Name)}</h3>
-            ${sub.Code ? `<span class="code-pill">${escapeHtml(sub.Code)}</span>` : ''}
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${getSubjectUnreadChatCount(sub.ID) > 0 ? `<span class="subject-chat-unread-pill"><i class="fa-solid fa-comments"></i> ${getSubjectUnreadChatCount(sub.ID)}</span>` : ''}
+              ${sub.Code ? `<span class="code-pill">${escapeHtml(sub.Code)}</span>` : ''}
+            </div>
           </div>
           <p>${escapeHtml(sub.Description || 'اضغط لاستعراض المحاضرات والفيديوهات والبلاي ليست وجدول المادة')}</p>
         </div>
         <div>
           <div class="subject-counts">
-            <span><i class="fa-solid fa-file-pdf" style="color:#dc2626"></i> ${p.filesCount} ملف</span>
-            <span><i class="fa-solid fa-circle-play" style="color:#2563eb"></i> ${p.videosCount} فيديو</span>
-            <span><i class="fa-brands fa-youtube" style="color:#dc2626"></i> ${p.resCount} مصدر</span>
+            <span><i class="fa-solid fa-file-pdf" style="color:#b83b3b"></i> ${p.filesCount} ملف</span>
+            <span><i class="fa-solid fa-circle-play" style="color:var(--primary)"></i> ${p.videosCount} فيديو</span>
+            <span><i class="fa-brands fa-youtube" style="color:#b93838"></i> ${p.resCount} مصدر</span>
           </div>
           <div class="progress-wrapper" style="margin-top:10px;">
             <div class="progress-meta"><span>إنجاز المذاكرة</span><strong>${p.pct}% (${p.done}/${p.total})</strong></div>
@@ -1633,7 +2069,7 @@ function renderSubjectsPage() {
 function openSubjectDetail(subjectId) {
   APP_STATE.selectedSubjectId = subjectId;
   renderSubjectDetail(subjectId);
-  switchSubjectTab('pdfs');
+  switchSubjectTab('chat');
   navigateTo('subject-detail');
 }
 
@@ -1649,6 +2085,7 @@ function renderSubjectDetail(subjectId) {
   document.getElementById('detailProgressText').textContent = `${p.pct}% (${p.done} من ${p.total})`;
   document.getElementById('detailProgressFill').style.width = p.pct + '%';
 
+  renderSubjectChatTab(subjectId);
   const allowedFileCats = canCourses ? FILE_CATEGORIES : FILE_CATEGORIES.filter(c => c !== 'كورسات');
   const subFiles = APP_STATE.files.filter(f => f.SubjectID === subjectId);
   const pdfHtml = allowedFileCats.map(cat => {
@@ -1664,7 +2101,7 @@ function renderSubjectDetail(subjectId) {
             <div class="resource-item ${checked ? 'completed' : ''}">
               <label class="resource-left">
                 <input type="checkbox" class="resource-checkbox" ${checked ? 'checked' : ''} onchange="toggleItemProgress('File', '${f.ID}', this.checked)">
-                <span class="resource-title"><i class="fa-solid fa-file-pdf" style="color:#dc2626"></i> ${escapeHtml(f.Title)}</span>
+                <span class="resource-title"><i class="fa-solid fa-file-pdf" style="color:#b83b3b"></i> ${escapeHtml(f.Title)}</span>
               </label>
               <div class="resource-actions">
                 <button class="btn btn-outline btn-sm" onclick="openPdfPreview('${escapeJsArg(f.Title)}', '${escapeJsArg(f.DriveFileID)}', '${escapeJsArg(f.DriveUrl)}')">
@@ -1696,7 +2133,7 @@ function renderSubjectDetail(subjectId) {
             <div class="resource-item ${checked ? 'completed' : ''}">
               <label class="resource-left">
                 <input type="checkbox" class="resource-checkbox" ${checked ? 'checked' : ''} onchange="toggleItemProgress('Video', '${v.ID}', this.checked)">
-                <span class="resource-title"><i class="fa-solid fa-circle-play" style="color:#2563eb"></i> ${escapeHtml(v.Title)}</span>
+                <span class="resource-title"><i class="fa-solid fa-circle-play" style="color:var(--primary)"></i> ${escapeHtml(v.Title)}</span>
               </label>
               <div class="resource-actions">
                 ${listId ? `<button class="btn btn-yt btn-sm" onclick="openYoutubePlaylistModal('${escapeJsArg(v.Title)}', '${escapeJsArg(listId)}', '${escapeJsArg(v.VideoUrl)}')"><i class="fa-solid fa-play"></i> تشغيل البلاي ليست</button>` : ''}
@@ -1730,6 +2167,9 @@ function switchSubjectTab(tabName) {
   document.querySelectorAll('#page-subject-detail .inner-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.subtab === tabName));
   document.querySelectorAll('.subtab-panel').forEach(p => p.classList.add('hidden'));
   document.getElementById('subtab-' + tabName).classList.remove('hidden');
+  if (tabName === 'chat' && APP_STATE.selectedSubjectId) {
+    onSubjectChatTabVisible(APP_STATE.selectedSubjectId);
+  }
 }
 
 async function toggleItemProgress(itemType, itemId, isCompleted) {
@@ -1791,10 +2231,10 @@ function closeMediaModal() {
 }
 
 /* ============================================================================
- * لوحة تحكم الأدمن (مع تقييد Subject Admin بمواده فقط + نافذة صلاحيات المستخدمين)
+ * لوحة تحكم الأدمن
  * ============================================================================ */
 function switchAdminTab(tabName) {
-  if (!isUserSuperAdmin() && ['subjects', 'software', 'users'].includes(tabName)) return;
+  if (!isUserSuperAdmin() && ['subjects', 'software', 'users', 'appupdate', 'chatsettings'].includes(tabName)) return;
   document.querySelectorAll('.admin-tabs .inner-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.admintab === tabName));
   document.querySelectorAll('.admintab-panel').forEach(p => p.classList.add('hidden'));
   document.getElementById('admintab-' + tabName).classList.remove('hidden');
@@ -1854,7 +2294,6 @@ function renderAdminTables() {
       </tr>`).join('') || '<tr><td colspan="4" style="text-align:center">لا توجد مواد بعد.</td></tr>';
   }
 
-  // فلترة الجداول للأدمن الجزئي ليرى فقط عناصر المواد المخصصة له
   const managedEvents = APP_STATE.events.filter(e => canManageSubject(e.SubjectID));
   document.getElementById('adminEventsTbody').innerHTML = managedEvents.map(e => `
     <tr>
@@ -1908,6 +2347,8 @@ function renderAdminTables() {
     </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد روابط خارجية بعد.</td></tr>';
 
   if (isSuper) {
+    renderAdminAppUpdateSection();
+    renderAdminFirebaseSection();
     document.getElementById('adminSoftwareTbody').innerHTML = APP_STATE.software.map(sw => `
       <tr>
         <td><strong>${escapeHtml(sw.Name)}</strong></td>
@@ -1919,6 +2360,22 @@ function renderAdminTables() {
           <button class="btn btn-danger btn-sm" onclick="deleteSoftware('${sw.ID}')">حذف</button>
         </td>
       </tr>`).join('') || '<tr><td colspan="5" style="text-align:center">لا توجد برامج هندسية بعد.</td></tr>';
+
+    // سجل الإشعارات المرسلة المحفوظة في لوحة الإدارة
+    const notifCountPill = document.getElementById('adminNotifCountPill');
+    if (notifCountPill) notifCountPill.textContent = `${APP_STATE.notifications.length} إشعار`;
+    const notifTbody = document.getElementById('adminNotificationsTbody');
+    if (notifTbody) {
+      notifTbody.innerHTML = APP_STATE.notifications.map(n => `
+        <tr>
+          <td><strong>${escapeHtml(n.Title)}</strong></td>
+          <td>${escapeHtml(n.Body)}</td>
+          <td style="white-space:nowrap;font-size:0.78rem;color:var(--text-muted);">${escapeHtml(n.CreatedAt || '')}</td>
+          <td>
+            <button class="btn btn-danger btn-xs" onclick="deleteNotification('${n.ID}')">حذف</button>
+          </td>
+        </tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">لا توجد إشعارات محفوظة بعد.</td></tr>';
+    }
 
     const statusLabels = { Active: 'مُفعّل', Pending: 'قيد المراجعة', Disabled: 'موقوف' };
     const sortedUsers = [...APP_STATE.users].sort((a, b) => (a.Status === 'Pending' ? -1 : b.Status === 'Pending' ? 1 : 0));
@@ -1958,7 +2415,7 @@ function renderAdminTables() {
   }
 }
 
-/* --- نافذة الصلاحيات الدقيقة (تحديد مواد الأدمن + الكورسات) --- */
+/* --- نافذة الصلاحيات الدقيقة --- */
 function openPermissionsModal(userId) {
   const u = APP_STATE.users.find(x => x.ID === userId);
   if (!u) return;
@@ -2374,4 +2831,1574 @@ async function updateUserAction(userId, userAction) {
     showToast(res.message, res.success ? 'success' : 'error');
     if (res.success) loadAppData(false);
   } catch (err) { hideLoader(); showToast(err.message, 'error'); }
+}
+
+
+/* ============================================================================
+ * نظام التحديث الذكي لتطبيق الأندرويد (يظهر فقط لأصحاب النسخ القديمة)
+ * ============================================================================ */
+function getInstalledAndroidVersionInfo() {
+  if (!window.AndroidApp) {
+    return { isAndroid: false, versionCode: null, versionName: '', hasNativeUpdater: false };
+  }
+  const hasVerGetter = typeof window.AndroidApp.getAppVersionCode === 'function';
+  const versionCode = hasVerGetter ? Number(window.AndroidApp.getAppVersionCode()) : 1;
+  const versionName = (typeof window.AndroidApp.getAppVersionName === 'function')
+    ? String(window.AndroidApp.getAppVersionName())
+    : '1.0';
+  const hasNativeUpdater = typeof window.AndroidApp.downloadAndInstallUpdate === 'function';
+  return {
+    isAndroid: true,
+    versionCode: isNaN(versionCode) ? 1 : versionCode,
+    versionName: versionName || '1.0',
+    hasNativeUpdater: hasNativeUpdater
+  };
+}
+
+function isAppUpdateAvailable() {
+  const info = getInstalledAndroidVersionInfo();
+  const cfg = APP_STATE.appUpdate;
+  if (!info.isAndroid || !cfg || !cfg.apkUrl) return false;
+  const latestCode = Number(cfg.latestVersionCode || 0);
+  if (!latestCode || isNaN(latestCode)) return false;
+  return latestCode > info.versionCode;
+}
+
+function evaluateAppUpdateUI(allowAutoPopup = true) {
+  const info = getInstalledAndroidVersionInfo();
+  const verRow = document.getElementById('dropdownAppVersionRow');
+  const verText = document.getElementById('dropdownAppVersionText');
+  if (verRow && verText) {
+    verRow.classList.toggle('hidden', !info.isAndroid);
+    if (info.isAndroid) verText.textContent = `v${info.versionName}`;
+  }
+
+  const updateAvailable = isAppUpdateAvailable();
+  const topBtn = document.getElementById('topbarUpdateBtn');
+  const dropBtn = document.getElementById('dropdownUpdateAppBtn');
+  const dropLbl = document.getElementById('dropdownUpdateAppLabel');
+
+  if (topBtn) topBtn.classList.toggle('hidden', !updateAvailable);
+  if (dropBtn) dropBtn.classList.toggle('hidden', !updateAvailable);
+
+  if (!updateAvailable) {
+    const modal = document.getElementById('appUpdateModal');
+    if (modal) modal.classList.add('hidden');
+    return;
+  }
+
+  const cfg = APP_STATE.appUpdate;
+  if (dropLbl) dropLbl.textContent = `تحديث التطبيق إلى v${cfg.latestVersionName}`;
+
+  if (!allowAutoPopup) return;
+
+  const latestCodeStr = String(cfg.latestVersionCode);
+  const dismissedCode = sessionStorage.getItem('epse_dismissed_update_code');
+  const shouldForce = !!cfg.forceUpdate;
+
+  if (shouldForce || (dismissedCode !== latestCodeStr && APP_STATE.updatePromptShownCode !== latestCodeStr)) {
+    APP_STATE.updatePromptShownCode = latestCodeStr;
+    openAppUpdateModal();
+  }
+}
+
+function openAppUpdateModal() {
+  if (!isAppUpdateAvailable()) return;
+  const info = getInstalledAndroidVersionInfo();
+  const cfg = APP_STATE.appUpdate;
+
+  document.getElementById('updModalCurrentVer').textContent = `v${info.versionName}`;
+  document.getElementById('updModalLatestVer').textContent = `v${cfg.latestVersionName}`;
+
+  const notesBox = document.getElementById('appUpdateNotesBox');
+  if (cfg.releaseNotes && cfg.releaseNotes.trim()) {
+    notesBox.textContent = cfg.releaseNotes;
+    notesBox.classList.remove('hidden');
+  } else {
+    notesBox.classList.add('hidden');
+  }
+
+  const isForced = !!cfg.forceUpdate;
+  document.getElementById('appUpdateForceNote').classList.toggle('hidden', !isForced);
+  document.getElementById('dismissAppUpdateBtn').classList.toggle('hidden', isForced);
+  document.getElementById('closeAppUpdateXBtn').classList.toggle('hidden', isForced);
+
+  const btn = document.getElementById('startAppUpdateBtn');
+  if (btn) {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-download"></i> تحديث التطبيق الآن';
+  }
+
+  document.getElementById('appUpdateModal').classList.remove('hidden');
+}
+
+function dismissAppUpdateModal() {
+  const cfg = APP_STATE.appUpdate;
+  if (cfg && cfg.forceUpdate) return;
+  if (cfg && cfg.latestVersionCode) {
+    sessionStorage.setItem('epse_dismissed_update_code', String(cfg.latestVersionCode));
+  }
+  document.getElementById('appUpdateModal').classList.add('hidden');
+}
+
+function triggerAppUpdateInstall() {
+  const cfg = APP_STATE.appUpdate;
+  if (!cfg || !cfg.apkUrl) {
+    return showToast('رابط ملف التحديث غير متوفر حالياً.', 'error');
+  }
+
+  const btn = document.getElementById('startAppUpdateBtn');
+  if (window.AndroidApp && typeof window.AndroidApp.downloadAndInstallUpdate === 'function') {
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري تحميل التحديث وتجهيز التثبيت...';
+    }
+    window.AndroidApp.downloadAndInstallUpdate(cfg.apkUrl, String(cfg.latestVersionName || 'new'));
+    showToast('بدأ تحميل التحديث، ستظهر شاشة التثبيت تلقائياً فور اكتمال التحميل.', 'success');
+    setTimeout(() => {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa-solid fa-download"></i> إعادة محاولة التحديث';
+      }
+    }, 8000);
+    return;
+  }
+
+  // توافق مع النسخ القديمة جداً (v1.0) التي لا تحتوي على المثبّت الداخلي بعد
+  const a = document.createElement('a');
+  a.href = cfg.apkUrl;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast('جاري فتح رابط تحميل الإصدار الجديد...', 'info');
+}
+
+function renderAdminAppUpdateSection() {
+  const cfg = APP_STATE.appUpdate || {
+    latestVersionCode: 2,
+    latestVersionName: '2.0',
+    apkUrl: '',
+    releaseNotes: '',
+    forceUpdate: false,
+    updatedAt: ''
+  };
+
+  const badge = document.getElementById('adminPublishedVerBadge');
+  if (badge) {
+    badge.textContent = cfg.apkUrl
+      ? `الإصدار v${cfg.latestVersionName} (كود ${cfg.latestVersionCode})`
+      : 'لم يتم نشر رابط APK بعد';
+  }
+
+  const summaryEl = document.getElementById('adminCurrentUpdateSummary');
+  if (summaryEl) {
+    summaryEl.innerHTML = `
+      <div class="uas-item">
+        <span>الإصدار المنشور حالياً</span>
+        <strong>v${escapeHtml(cfg.latestVersionName)} (code: ${escapeHtml(cfg.latestVersionCode)})</strong>
+      </div>
+      <div class="uas-item">
+        <span>نوع التحديث</span>
+        <strong>${cfg.forceUpdate ? 'إجباري للنسخ الأقدم' : 'اختياري (قابل للتأجيل)'}</strong>
+      </div>
+      <div class="uas-item">
+        <span>آخر تعديل</span>
+        <strong>${escapeHtml(cfg.updatedAt || 'لم يُحفظ بعد')}</strong>
+      </div>
+      <div class="uas-item">
+        <span>رابط ملف الـ APK</span>
+        <strong>${cfg.apkUrl ? `<a href="${escapeHtml(cfg.apkUrl)}" target="_blank" rel="noopener">اختبار رابط التحميل</a>` : 'غير محدد'}</strong>
+      </div>`;
+  }
+
+  const fCode = document.getElementById('updVersionCode');
+  const fName = document.getElementById('updVersionName');
+  const fUrl = document.getElementById('updApkUrl');
+  const fNotes = document.getElementById('updReleaseNotes');
+  const fForce = document.getElementById('updForceUpdate');
+  if (fCode && !fCode.dataset.userEdited) fCode.value = cfg.latestVersionCode || 2;
+  if (fName && !fName.dataset.userEdited) fName.value = cfg.latestVersionName || '2.0';
+  if (fUrl && !fUrl.dataset.userEdited) fUrl.value = cfg.apkUrl || '';
+  if (fNotes && !fNotes.dataset.userEdited) fNotes.value = cfg.releaseNotes || '';
+  if (fForce) fForce.checked = !!cfg.forceUpdate;
+}
+
+async function handleSaveAppUpdate(e) {
+  e.preventDefault();
+  const payload = {
+    latestVersionCode: Number(document.getElementById('updVersionCode').value),
+    latestVersionName: document.getElementById('updVersionName').value.trim(),
+    apkUrl: document.getElementById('updApkUrl').value.trim(),
+    releaseNotes: document.getElementById('updReleaseNotes').value.trim(),
+    forceUpdate: document.getElementById('updForceUpdate').checked,
+    notifyUsers: document.getElementById('updNotifyUsers').checked
+  };
+
+  showLoader('جاري حفظ ونشر إعدادات التحديث...');
+  try {
+    const res = await callApi('saveAppUpdate', payload);
+    hideLoader();
+    showToast(res.message, res.success ? 'success' : 'error');
+    if (res.success) {
+      loadAppData(false);
+    }
+  } catch (err) {
+    hideLoader();
+    showToast(err.message, 'error');
+  }
+}
+
+
+/* ============================================================================
+ * محرك النغمات الصوتية الهادئة (Web Audio API — بدون ملفات خارجية)
+ * ============================================================================ */
+const SoundEngine = {
+  ctx: null,
+  enabled: true,
+
+  init() {
+    const saved = localStorage.getItem(SOUND_PREF_KEY);
+    this.enabled = saved === null ? true : saved === 'true';
+    const unlock = () => {
+      try {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      } catch (e) {}
+    };
+    document.addEventListener('pointerdown', unlock, { passive: true });
+    document.addEventListener('keydown', unlock, { passive: true });
+    this.updateButtons();
+  },
+
+  ensureContext() {
+    if (!this.enabled) return null;
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        this.ctx = new AC();
+      }
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  playTone(freq, startOffset, duration, peakGain = 0.09, type = 'sine') {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime + startOffset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch (e) {}
+  },
+
+  // نغمة رسالة واردة ناعمة وفخمة (E5 -> A5)
+  playIncomingMessage() {
+    this.playTone(659.25, 0.0, 0.14, 0.085, 'sine');
+    this.playTone(880.00, 0.11, 0.22, 0.085, 'triangle');
+  },
+
+  // نغمة خفيفة جداً عند إرسال رسالة
+  playOutgoingMessage() {
+    this.playTone(540.0, 0.0, 0.075, 0.045, 'sine');
+    this.playTone(720.0, 0.045, 0.08, 0.04, 'sine');
+  },
+
+  // نغمة إشعار عام (ثلاث نغمات متناغمة هادئة C5 -> E5 -> G5)
+  playNotificationAlert() {
+    this.playTone(523.25, 0.0, 0.15, 0.08, 'sine');
+    this.playTone(659.25, 0.12, 0.15, 0.08, 'sine');
+    this.playTone(783.99, 0.24, 0.28, 0.09, 'triangle');
+  },
+
+  // نقرة خفيفة للتفاعل (Reaction)
+  playReactionTick() {
+    this.playTone(920.0, 0.0, 0.055, 0.035, 'sine');
+  },
+
+  toggle() {
+    this.enabled = !this.enabled;
+    localStorage.setItem(SOUND_PREF_KEY, String(this.enabled));
+    this.updateButtons();
+    if (this.enabled) this.playIncomingMessage();
+    showToast(this.enabled ? 'تم تفعيل نغمات الإشعارات والرسائل.' : 'تم كتم صوت الإشعارات والرسائل.', 'info');
+  },
+
+  updateButtons() {
+    const iconHtml = this.enabled
+      ? '<i class="fa-solid fa-volume-high"></i>'
+      : '<i class="fa-solid fa-volume-xmark"></i>';
+    const topBtn = document.getElementById('soundToggleTopBtn');
+    if (topBtn) {
+      topBtn.innerHTML = iconHtml;
+      topBtn.title = this.enabled ? 'الصوت مُفعّل (اضغط للكتم)' : 'الصوت مكتوم (اضغط للتفعيل)';
+    }
+    const chatBtn = document.getElementById('chatSoundToggleBtn');
+    if (chatBtn) {
+      chatBtn.innerHTML = iconHtml;
+      chatBtn.classList.toggle('active', this.enabled);
+    }
+  }
+};
+
+function initSoundEngine() {
+  SoundEngine.init();
+}
+
+function toggleNotificationSound() {
+  SoundEngine.toggle();
+}
+
+function testNotificationSound() {
+  if (!SoundEngine.enabled) {
+    SoundEngine.enabled = true;
+    localStorage.setItem(SOUND_PREF_KEY, 'true');
+    SoundEngine.updateButtons();
+  }
+  SoundEngine.playNotificationAlert();
+  showToast('نغمة الإشعارات تعمل بنجاح!', 'success');
+}
+
+/* ============================================================================
+ * محرك الدردشة الفورية لكل مادة عبر Firebase Realtime Database
+ * ============================================================================ */
+const CHAT_EMOJIS = ['👍', '❤️', '🔥', '👏', '😂', '🙏', '✅', '❓', '💡', '📚', '📝', '⚡', '🔌', '💻', '🎉', '👌'];
+const QUICK_REACTIONS = ['👍', '❤️', '🔥', '👏', '😂', '❓'];
+const SENDER_NAME_COLORS = ['#2b547e', '#2c7a67', '#7c4d8a', '#9c5a27', '#35688c', '#5b508a', '#8c4453', '#2e6f5e'];
+
+const CHAT_STATE = {
+  db: null,
+  configSig: '',
+  activeSubjectId: null,
+  messagesRef: null,
+  typingRef: null,
+  presenceRef: null,
+  myPresenceRef: null,
+  myTypingRef: null,
+  pinnedRef: null,
+  messagesMap: {},
+  messagesOrder: [],
+  pinnedMessage: null,
+  onlineUsers: {},
+  typingUsers: {},
+  replyTo: null,
+  editingMsgId: null,
+  searchQuery: '',
+  searchOpen: false,
+  emojiOpen: false,
+  onlinePopoverOpen: false,
+  activeReactionMsgId: null,
+  initialRoomLoaded: false,
+  unreadWhileScrolledUp: 0,
+  typingTimer: null,
+  bgListeners: {},
+  bgUnreadCounts: {}
+};
+
+function getEffectiveFirebaseConfig() {
+  if (APP_STATE.firebaseConfig && APP_STATE.firebaseConfig.enabled && APP_STATE.firebaseConfig.databaseURL && APP_STATE.firebaseConfig.apiKey) {
+    return APP_STATE.firebaseConfig;
+  }
+  if (MANUAL_FIREBASE_CONFIG && MANUAL_FIREBASE_CONFIG.databaseURL && MANUAL_FIREBASE_CONFIG.apiKey) {
+    return Object.assign({ enabled: true }, MANUAL_FIREBASE_CONFIG);
+  }
+  return null;
+}
+
+function canAccessSubjectChat(subjectId) {
+  if (!APP_STATE.user || !subjectId) return false;
+  if (isUserSuperAdmin() || canManageSubject(subjectId)) return true;
+  return getEffectiveSelectedSubjectIds().includes(subjectId);
+}
+
+function getChatSeenMap() {
+  try {
+    return JSON.parse(localStorage.getItem(CHAT_SEEN_KEY) || '{}') || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function setSubjectChatSeen(subjectId, ts) {
+  if (!subjectId) return;
+  const map = getChatSeenMap();
+  const nextTs = Math.max(Number(map[subjectId] || 0), Number(ts || Date.now()));
+  map[subjectId] = nextTs;
+  try { localStorage.setItem(CHAT_SEEN_KEY, JSON.stringify(map)); } catch (e) {}
+  CHAT_STATE.bgUnreadCounts[subjectId] = 0;
+  updateChatUnreadBadgesUI(subjectId);
+}
+
+function getSubjectUnreadChatCount(subjectId) {
+  return Number(CHAT_STATE.bgUnreadCounts[subjectId] || 0);
+}
+
+function updateChatUnreadBadgesUI(subjectId) {
+  if (APP_STATE.selectedSubjectId === subjectId) {
+    const badge = document.getElementById('detailChatTabBadge');
+    if (badge) {
+      const c = getSubjectUnreadChatCount(subjectId);
+      badge.textContent = c > 99 ? '99+' : String(c);
+      badge.classList.toggle('hidden', c === 0);
+    }
+  }
+  if (APP_STATE.currentPage === 'subjects') {
+    renderSubjectsPage();
+  }
+}
+
+function initFirebaseChatIfConfigured() {
+  const cfg = getEffectiveFirebaseConfig();
+  if (!cfg || typeof firebase === 'undefined') {
+    teardownAllFirebaseChatListeners();
+    CHAT_STATE.db = null;
+    CHAT_STATE.configSig = '';
+    return false;
+  }
+
+  const sig = `${cfg.apiKey}|${cfg.databaseURL}|${cfg.projectId}`;
+  if (CHAT_STATE.db && CHAT_STATE.configSig === sig) {
+    syncBackgroundChatListeners();
+    return true;
+  }
+
+  teardownAllFirebaseChatListeners();
+
+  try {
+    const appName = 'epse_chat_' + sig.length + '_' + Date.now();
+    const fbApp = firebase.initializeApp({
+      apiKey: cfg.apiKey,
+      authDomain: cfg.authDomain || `${cfg.projectId}.firebaseapp.com`,
+      databaseURL: cfg.databaseURL,
+      projectId: cfg.projectId,
+      appId: cfg.appId || ''
+    }, appName);
+    CHAT_STATE.db = fbApp.database();
+    CHAT_STATE.configSig = sig;
+    syncBackgroundChatListeners();
+    return true;
+  } catch (err) {
+    CHAT_STATE.db = null;
+    return false;
+  }
+}
+
+function teardownAllFirebaseChatListeners() {
+  detachActiveChatRoom();
+  Object.keys(CHAT_STATE.bgListeners).forEach(sid => {
+    try { CHAT_STATE.bgListeners[sid].ref.off('child_added', CHAT_STATE.bgListeners[sid].cb); } catch (e) {}
+  });
+  CHAT_STATE.bgListeners = {};
+  CHAT_STATE.bgUnreadCounts = {};
+}
+
+/* مستمع خفيف في الخلفية لآخر رسالة في كل مادة مسجّل فيها الطالب */
+function syncBackgroundChatListeners() {
+  if (!CHAT_STATE.db || !APP_STATE.user) return;
+  const enrolledIds = APP_STATE.subjects
+    .map(s => s.ID)
+    .filter(sid => canAccessSubjectChat(sid));
+  const enrolledSet = new Set(enrolledIds);
+
+  // إزالة أي مستمع لمادة أُلغي تسجيلها
+  Object.keys(CHAT_STATE.bgListeners).forEach(sid => {
+    if (!enrolledSet.has(sid)) {
+      try { CHAT_STATE.bgListeners[sid].ref.off('child_added', CHAT_STATE.bgListeners[sid].cb); } catch (e) {}
+      delete CHAT_STATE.bgListeners[sid];
+      delete CHAT_STATE.bgUnreadCounts[sid];
+    }
+  });
+
+  const seenMap = getChatSeenMap();
+
+  enrolledIds.forEach(sid => {
+    if (CHAT_STATE.bgListeners[sid]) return;
+    const ref = CHAT_STATE.db.ref(`chatRooms/${sid}/messages`).orderByChild('ts').limitToLast(1);
+    let initialized = false;
+    const cb = (snap) => {
+      const msg = snap.val();
+      if (!msg || msg.deleted) return;
+      const msgTs = Number(msg.ts || 0);
+      const isMine = msg.uid === APP_STATE.user.id;
+      const isViewingChatNow = (
+        APP_STATE.currentPage === 'subject-detail' &&
+        APP_STATE.selectedSubjectId === sid &&
+        !document.getElementById('subtab-chat').classList.contains('hidden')
+      );
+
+      if (!initialized) {
+        initialized = true;
+        const lastSeen = Number(seenMap[sid] || 0);
+        if (!isMine && msgTs > lastSeen && lastSeen > 0 && !isViewingChatNow) {
+          CHAT_STATE.bgUnreadCounts[sid] = (CHAT_STATE.bgUnreadCounts[sid] || 0) + 1;
+          updateChatUnreadBadgesUI(sid);
+        }
+        return;
+      }
+
+      if (isMine || isViewingChatNow) return;
+
+      CHAT_STATE.bgUnreadCounts[sid] = (CHAT_STATE.bgUnreadCounts[sid] || 0) + 1;
+      updateChatUnreadBadgesUI(sid);
+      SoundEngine.playIncomingMessage();
+      showToast(`رسالة جديدة في ${getSubjectName(sid)} من ${msg.name}`, 'info');
+    };
+    ref.on('child_added', cb);
+    CHAT_STATE.bgListeners[sid] = { ref, cb };
+  });
+}
+
+function getSenderColor(uid) {
+  let hash = 0;
+  const s = String(uid || 'u');
+  for (let i = 0; i < s.length; i++) hash = ((hash << 5) - hash) + s.charCodeAt(i);
+  return SENDER_NAME_COLORS[Math.abs(hash) % SENDER_NAME_COLORS.length];
+}
+
+function formatChatTime(ts) {
+  if (!ts) return '';
+  const d = new Date(Number(ts));
+  let h = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, '0');
+  const period = h >= 12 ? 'م' : 'ص';
+  h = h % 12 === 0 ? 12 : h % 12;
+  return `${h}:${m} ${period}`;
+}
+
+function formatChatDateGroup(ts) {
+  const d = new Date(Number(ts));
+  const now = new Date();
+  const dDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (dDay === today) return 'اليوم';
+  if (dDay === today - 86400000) return 'أمس';
+  return d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function linkifyAndHighlightChatText(rawText, searchQuery = '') {
+  let safe = escapeHtml(rawText || '');
+  safe = safe.replace(
+    /(https?:\/\/[^\s<]+)/g,
+    '<a href="$1" target="_blank" rel="noopener">$1</a>'
+  );
+  if (searchQuery && searchQuery.trim()) {
+    const q = escapeHtml(searchQuery.trim()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    try {
+      safe = safe.replace(new RegExp(`(${q})`, 'gi'), '<mark>$1</mark>');
+    } catch (e) {}
+  }
+  return safe;
+}
+
+/* عرض واجهة تبويب الدردشة داخل صفحة المادة */
+function renderSubjectChatTab(subjectId) {
+  const container = document.getElementById('subtab-chat');
+  if (!container) return;
+  const sub = getSubjectObj(subjectId);
+  if (!sub) return;
+
+  // 1. التحقق من تسجيل المادة أولاً (المحادثة للمسجلين بالمادة فقط)
+  if (!canAccessSubjectChat(subjectId)) {
+    detachActiveChatRoom();
+    container.innerHTML = `
+      <div class="chat-gate-card">
+        <div class="chat-gate-icon"><i class="fa-solid fa-lock"></i></div>
+        <h4>دردشة المادة مخصصة للمسجلين بها فقط</h4>
+        <p>
+          للانضمام إلى محادثة زملائك في مادة <strong>${escapeHtml(sub.Name)}</strong>،
+          يرجى إضافتها أولاً إلى قائمة موادك المسجلة هذا الفصل.
+        </p>
+        <button class="btn btn-primary" onclick="enrollAndOpenSubjectChat('${sub.ID}')">
+          <i class="fa-solid fa-user-plus"></i> تسجيل المادة في موادي والدخول للدردشة
+        </button>
+      </div>`;
+    return;
+  }
+
+  // 2. التحقق من إعداد Firebase
+  if (!initFirebaseChatIfConfigured()) {
+    detachActiveChatRoom();
+    if (isUserSuperAdmin()) {
+      container.innerHTML = `
+        <div class="chat-gate-card">
+          <div class="chat-gate-icon"><i class="fa-solid fa-comments"></i></div>
+          <h4>فعّل دردشة المواد الفورية عبر Firebase</h4>
+          <p>
+            لم يتم ربط قاعدة بيانات Firebase Realtime Database بعد.
+            أضف بيانات مشروع Firebase المجاني من لوحة التحكم لتعمل جميع غرف دردشة المواد فورياً.
+          </p>
+          <button class="btn btn-primary" onclick="navigateTo('admin'); switchAdminTab('chatsettings');">
+            <i class="fa-solid fa-sliders"></i> إعداد ربط Firebase الآن
+          </button>
+        </div>`;
+    } else {
+      container.innerHTML = `
+        <div class="chat-gate-card">
+          <div class="chat-gate-icon"><i class="fa-regular fa-comments"></i></div>
+          <h4>غرفة دردشة ${escapeHtml(sub.Name)}</h4>
+          <p>جاري تجهيز وتفعيل الدردشة الفورية لهذه المادة من قِبل إدارة المنصة قريباً.</p>
+        </div>`;
+    }
+    return;
+  }
+
+  // 3. بناء هيكل غرفة الدردشة إذا لم تكن مفتوحة بالفعل لنفس المادة
+  if (CHAT_STATE.activeSubjectId === subjectId && document.getElementById('chatMessagesArea')) {
+    return;
+  }
+
+  const monogram = (sub.Name || 'م').trim().charAt(0);
+  const enrolledCount = Number(APP_STATE.enrolledCounts[subjectId] || 0);
+
+  container.innerHTML = `
+    <div class="chat-shell" id="subjectChatShell">
+      <div class="chat-header">
+        <div class="chat-header-info">
+          <div class="chat-room-avatar">
+            ${escapeHtml(monogram)}
+            <span class="chat-online-dot"></span>
+          </div>
+          <div class="chat-header-meta">
+            <h4>${escapeHtml(sub.Name)}${sub.Code ? ` (${escapeHtml(sub.Code)})` : ''}</h4>
+            <div class="chat-header-sub" id="chatHeaderSub">
+              ${enrolledCount > 0 ? `${enrolledCount} مسجل بالمادة • ` : ''}متصل الآن: 1
+            </div>
+          </div>
+        </div>
+        <div class="chat-header-actions">
+          <button type="button" class="chat-online-pill" id="chatOnlineBtn" onclick="toggleChatOnlinePopover()" title="المتصلون الآن في الغرفة">
+            <span class="dot"></span>
+            <span id="chatOnlineCountNum">1</span>
+            <span class="online-lbl">متصل</span>
+          </button>
+          <button type="button" class="chat-icon-btn" id="chatSearchToggleBtn" onclick="toggleChatSearchBar()" title="بحث في المحادثة">
+            <i class="fa-solid fa-magnifying-glass"></i>
+          </button>
+          <button type="button" class="chat-icon-btn ${SoundEngine.enabled ? 'active' : ''}" id="chatSoundToggleBtn" onclick="toggleNotificationSound()" title="صوت الإشعارات">
+            <i class="fa-solid ${SoundEngine.enabled ? 'fa-volume-high' : 'fa-volume-xmark'}"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- قائمة المتصلين الآن -->
+      <div class="chat-online-popover hidden" id="chatOnlinePopover"></div>
+
+      <!-- شريط البحث داخل المحادثة -->
+      <div class="chat-search-bar hidden" id="chatSearchBar">
+        <i class="fa-solid fa-magnifying-glass" style="color:var(--text-muted)"></i>
+        <input type="text" id="chatSearchInput" placeholder="ابحث في رسائل هذه المادة..." oninput="onChatSearchInput(this.value)">
+        <span class="chat-search-count" id="chatSearchCount"></span>
+        <button type="button" class="chat-icon-btn" style="width:30px;height:30px;" onclick="toggleChatSearchBar(false)">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- شريط الرسالة المثبتة (يظهر عند وجود رسالة مثبتة) -->
+      <div class="chat-pinned-bar hidden" id="chatPinnedBar" onclick="jumpToChatMessage(CHAT_STATE.pinnedMessage && CHAT_STATE.pinnedMessage.id)">
+        <div class="chat-pinned-left">
+          <i class="fa-solid fa-thumbtack chat-pinned-icon"></i>
+          <div class="chat-pinned-text">
+            <small id="chatPinnedAuthor">رسالة مثبتة</small>
+            <span id="chatPinnedPreview"></span>
+          </div>
+        </div>
+        <button type="button" class="chat-icon-btn hidden" id="chatUnpinBtn" style="width:28px;height:28px;"
+                onclick="event.stopPropagation(); unpinSubjectChatMessage();" title="إلغاء التثبيت">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- ساحة الرسائل -->
+      <div class="chat-messages-area" id="chatMessagesArea" onscroll="onChatMessagesScroll()" onclick="closeChatPopovers(event)">
+        <div class="chat-empty-state">
+          <div class="spinner-ring" style="width:28px;height:28px;margin-bottom:8px;"></div>
+          <p>جاري الاتصال بغرفة الدردشة...</p>
+        </div>
+      </div>
+
+      <!-- زر النزول السريع لآخر رسالة -->
+      <button type="button" class="chat-scroll-bottom-btn hidden" id="chatScrollBottomBtn" onclick="scrollChatToBottom(true)" title="الانتقال لأحدث رسالة">
+        <i class="fa-solid fa-chevron-down"></i>
+        <span class="chat-scroll-badge hidden" id="chatScrollUnreadBadge">0</span>
+      </button>
+
+      <!-- شريط الرد أو التعديل -->
+      <div class="chat-context-strip hidden" id="chatContextStrip">
+        <div class="chat-context-body">
+          <strong id="chatContextTitle">الرد على ...</strong>
+          <span id="chatContextSnippet"></span>
+        </div>
+        <button type="button" class="chat-icon-btn" style="width:30px;height:30px;" onclick="cancelChatContext()" title="إلغاء">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- لوحة الإيموجي السريعة -->
+      <div class="chat-emoji-panel hidden" id="chatEmojiPanel">
+        ${CHAT_EMOJIS.map(em => `<button type="button" class="chat-emoji-btn" onclick="insertChatEmoji('${em}')">${em}</button>`).join('')}
+      </div>
+
+      <!-- صندوق كتابة وإرسال الرسالة -->
+      <div class="chat-composer">
+        <div class="chat-input-box">
+          <button type="button" class="chat-emoji-trigger" id="chatEmojiToggleBtn" onclick="toggleChatEmojiPanel()" title="رموز تعبيرية">
+            <i class="fa-regular fa-face-smile"></i>
+          </button>
+          <textarea id="chatInputTextarea" class="chat-textarea" rows="1"
+            placeholder="اكتب رسالة لزملائك في ${escapeHtml(sub.Name)}..."
+            oninput="onChatInputChange(this)"
+            onkeydown="onChatInputKeydown(event)"></textarea>
+        </div>
+        <button type="button" class="chat-send-btn" id="chatSendBtn" onclick="sendChatMessage()" title="إرسال">
+          <i class="fa-solid fa-paper-plane"></i>
+        </button>
+      </div>
+    </div>
+  `;
+
+  connectToSubjectChatRoom(subjectId);
+}
+
+async function enrollAndOpenSubjectChat(subjectId) {
+  const current = new Set(APP_STATE.studentProfile.selectedSubjects || []);
+  current.add(subjectId);
+  const nextList = Array.from(current);
+  APP_STATE.studentProfile.selectedSubjects = nextList;
+  APP_STATE.enrolledCounts[subjectId] = Number(APP_STATE.enrolledCounts[subjectId] || 0) + 1;
+  persistCurrentStateToCache();
+
+  showLoader('جاري تسجيل المادة وفتح الدردشة...');
+  try {
+    const res = await callApi('saveStudentProfile', { selectedSubjects: nextList });
+    hideLoader();
+    if (res.success) {
+      showToast('تم تسجيل المادة في موادك بنجاح، أهلاً بك في الدردشة!', 'success');
+      populateFilterSubjectDropdown();
+      syncBackgroundChatListeners();
+      renderSubjectDetail(subjectId);
+      switchSubjectTab('chat');
+    } else {
+      showToast(res.message || 'تعذر حفظ المادة.', 'error');
+    }
+  } catch (err) {
+    hideLoader();
+    showToast('تعذر الاتصال بالخادم: ' + err.message, 'error');
+  }
+}
+
+function detachActiveChatRoom() {
+  if (CHAT_STATE.messagesRef) {
+    try { CHAT_STATE.messagesRef.off(); } catch (e) {}
+    CHAT_STATE.messagesRef = null;
+  }
+  if (CHAT_STATE.typingRef) {
+    try { CHAT_STATE.typingRef.off(); } catch (e) {}
+    CHAT_STATE.typingRef = null;
+  }
+  if (CHAT_STATE.presenceRef) {
+    try { CHAT_STATE.presenceRef.off(); } catch (e) {}
+    CHAT_STATE.presenceRef = null;
+  }
+  if (CHAT_STATE.pinnedRef) {
+    try { CHAT_STATE.pinnedRef.off(); } catch (e) {}
+    CHAT_STATE.pinnedRef = null;
+  }
+  if (CHAT_STATE.myPresenceRef) {
+    try { CHAT_STATE.myPresenceRef.remove(); } catch (e) {}
+    CHAT_STATE.myPresenceRef = null;
+  }
+  if (CHAT_STATE.myTypingRef) {
+    try { CHAT_STATE.myTypingRef.remove(); } catch (e) {}
+    CHAT_STATE.myTypingRef = null;
+  }
+  if (CHAT_STATE.typingTimer) {
+    clearTimeout(CHAT_STATE.typingTimer);
+    CHAT_STATE.typingTimer = null;
+  }
+  CHAT_STATE.activeSubjectId = null;
+  CHAT_STATE.messagesMap = {};
+  CHAT_STATE.messagesOrder = [];
+  CHAT_STATE.pinnedMessage = null;
+  CHAT_STATE.onlineUsers = {};
+  CHAT_STATE.typingUsers = {};
+  CHAT_STATE.replyTo = null;
+  CHAT_STATE.editingMsgId = null;
+  CHAT_STATE.searchQuery = '';
+  CHAT_STATE.searchOpen = false;
+  CHAT_STATE.emojiOpen = false;
+  CHAT_STATE.onlinePopoverOpen = false;
+  CHAT_STATE.activeReactionMsgId = null;
+  CHAT_STATE.initialRoomLoaded = false;
+  CHAT_STATE.unreadWhileScrolledUp = 0;
+}
+
+function connectToSubjectChatRoom(subjectId) {
+  detachActiveChatRoom();
+  if (!CHAT_STATE.db || !APP_STATE.user) return;
+
+  CHAT_STATE.activeSubjectId = subjectId;
+  const u = APP_STATE.user;
+  const basePath = `chatRooms/${subjectId}`;
+
+  // 1. تسجيل الحضور اللحظي (Presence)
+  CHAT_STATE.myPresenceRef = CHAT_STATE.db.ref(`${basePath}/presence/${u.id}`);
+  try {
+    CHAT_STATE.myPresenceRef.onDisconnect().remove();
+    CHAT_STATE.myPresenceRef.set({
+      name: u.name,
+      role: isUserSuperAdmin() ? 'super' : (canManageSubject(subjectId) ? 'admin' : 'student'),
+      ts: firebase.database.ServerValue.TIMESTAMP
+    });
+  } catch (e) {}
+
+  CHAT_STATE.presenceRef = CHAT_STATE.db.ref(`${basePath}/presence`);
+  CHAT_STATE.presenceRef.on('value', snap => {
+    CHAT_STATE.onlineUsers = snap.val() || {};
+    renderChatHeaderStatus();
+  });
+
+  // 2. مؤشر الكتابة (Typing Indicator)
+  CHAT_STATE.myTypingRef = CHAT_STATE.db.ref(`${basePath}/typing/${u.id}`);
+  try { CHAT_STATE.myTypingRef.onDisconnect().remove(); } catch (e) {}
+
+  CHAT_STATE.typingRef = CHAT_STATE.db.ref(`${basePath}/typing`);
+  CHAT_STATE.typingRef.on('value', snap => {
+    CHAT_STATE.typingUsers = snap.val() || {};
+    renderChatHeaderStatus();
+  });
+
+  // 3. الرسالة المثبتة (Pinned Message)
+  CHAT_STATE.pinnedRef = CHAT_STATE.db.ref(`${basePath}/pinned`);
+  CHAT_STATE.pinnedRef.on('value', snap => {
+    CHAT_STATE.pinnedMessage = snap.val() || null;
+    renderChatPinnedBar();
+  });
+
+  // 4. الرسائل الفورية (آخر 150 رسالة)
+  CHAT_STATE.messagesRef = CHAT_STATE.db.ref(`${basePath}/messages`).orderByChild('ts').limitToLast(150);
+
+  CHAT_STATE.messagesRef.once('value').then(snap => {
+    if (CHAT_STATE.activeSubjectId !== subjectId) return;
+    CHAT_STATE.messagesMap = {};
+    CHAT_STATE.messagesOrder = [];
+    snap.forEach(child => {
+      const val = child.val();
+      if (val) {
+        val.id = child.key;
+        CHAT_STATE.messagesMap[child.key] = val;
+        CHAT_STATE.messagesOrder.push(child.key);
+      }
+    });
+    CHAT_STATE.initialRoomLoaded = true;
+    renderChatMessagesList(true);
+    setSubjectChatSeen(subjectId, Date.now());
+  }).catch(err => {
+    const area = document.getElementById('chatMessagesArea');
+    if (area) {
+      area.innerHTML = `
+        <div class="chat-empty-state">
+          <i class="fa-solid fa-triangle-exclamation" style="color:var(--danger)"></i>
+          <h5>تعذر الاتصال بغرفة الدردشة</h5>
+          <p>${escapeHtml(err.message || 'تحقق من إعدادات وقواعد Firebase Realtime Database.')}</p>
+        </div>`;
+    }
+  });
+
+  CHAT_STATE.messagesRef.on('child_added', snap => {
+    if (!CHAT_STATE.initialRoomLoaded || CHAT_STATE.activeSubjectId !== subjectId) return;
+    const key = snap.key;
+    if (CHAT_STATE.messagesMap[key]) return;
+    const val = snap.val();
+    if (!val) return;
+    val.id = key;
+    CHAT_STATE.messagesMap[key] = val;
+    CHAT_STATE.messagesOrder.push(key);
+
+    const isMine = val.uid === APP_STATE.user.id;
+    const nearBottom = isChatNearBottom();
+
+    renderChatMessagesList(nearBottom || isMine);
+
+    const chatTabVisible = !document.getElementById('subtab-chat').classList.contains('hidden');
+    if (!isMine) {
+      SoundEngine.playIncomingMessage();
+      if (!nearBottom && chatTabVisible) {
+        CHAT_STATE.unreadWhileScrolledUp++;
+        updateChatScrollBtn();
+      } else if (chatTabVisible) {
+        setSubjectChatSeen(subjectId, val.ts || Date.now());
+      }
+    } else if (chatTabVisible) {
+      setSubjectChatSeen(subjectId, val.ts || Date.now());
+    }
+  });
+
+  CHAT_STATE.messagesRef.on('child_changed', snap => {
+    if (CHAT_STATE.activeSubjectId !== subjectId) return;
+    const val = snap.val();
+    if (!val) return;
+    val.id = snap.key;
+    CHAT_STATE.messagesMap[snap.key] = val;
+    renderChatMessagesList(false);
+  });
+
+  CHAT_STATE.messagesRef.on('child_removed', snap => {
+    if (CHAT_STATE.activeSubjectId !== subjectId) return;
+    delete CHAT_STATE.messagesMap[snap.key];
+    CHAT_STATE.messagesOrder = CHAT_STATE.messagesOrder.filter(k => k !== snap.key);
+    renderChatMessagesList(false);
+  });
+}
+
+function onSubjectChatTabVisible(subjectId) {
+  if (!canAccessSubjectChat(subjectId)) return;
+  setSubjectChatSeen(subjectId, Date.now());
+  setTimeout(() => scrollChatToBottom(false), 60);
+}
+
+function renderChatHeaderStatus() {
+  const subEl = document.getElementById('chatHeaderSub');
+  const countNum = document.getElementById('chatOnlineCountNum');
+  const popover = document.getElementById('chatOnlinePopover');
+  if (!subEl) return;
+
+  const onlineEntries = Object.entries(CHAT_STATE.onlineUsers || {});
+  const onlineCount = Math.max(1, onlineEntries.length);
+  if (countNum) countNum.textContent = String(onlineCount);
+
+  if (popover) {
+    popover.innerHTML = `<h5>المتصلون الآن (${onlineCount})</h5>` +
+      (onlineEntries.length
+        ? onlineEntries.map(([uid, info]) => `
+            <div class="chat-online-member">
+              <span class="dot"></span>
+              <span>${escapeHtml(info.name || 'طالب')}${uid === APP_STATE.user.id ? ' (أنت)' : ''}</span>
+            </div>`).join('')
+        : `<div class="chat-online-member"><span class="dot"></span><span>${escapeHtml(APP_STATE.user.name)} (أنت)</span></div>`);
+  }
+
+  // فحص من يكتب الآن (خلال آخر 6 ثوانٍ)
+  const now = Date.now();
+  const typers = Object.entries(CHAT_STATE.typingUsers || {})
+    .filter(([uid, info]) => uid !== APP_STATE.user.id && info && info.name && (now - Number(info.ts || 0) < 7000))
+    .map(([, info]) => info.name.split(' ')[0]);
+
+  if (typers.length > 0) {
+    const label = typers.length === 1
+      ? `${escapeHtml(typers[0])} يكتب الآن`
+      : `${escapeHtml(typers.slice(0, 2).join(' و '))} يكتبان الآن`;
+    subEl.classList.add('is-typing');
+    subEl.innerHTML = `${label} <span class="typing-dots"><i></i><i></i><i></i></span>`;
+  } else {
+    subEl.classList.remove('is-typing');
+    const enrolled = Number(APP_STATE.enrolledCounts[CHAT_STATE.activeSubjectId] || 0);
+    subEl.textContent = (enrolled > 0 ? `${enrolled} مسجل بالمادة • ` : '') + `متصل الآن: ${onlineCount}`;
+  }
+}
+
+function renderChatPinnedBar() {
+  const bar = document.getElementById('chatPinnedBar');
+  if (!bar) return;
+  const p = CHAT_STATE.pinnedMessage;
+  if (!p || !p.id) {
+    bar.classList.add('hidden');
+    return;
+  }
+  document.getElementById('chatPinnedAuthor').textContent = `رسالة مثبتة — ${p.senderName || ''}`;
+  document.getElementById('chatPinnedPreview').textContent = p.text || '';
+  const unpinBtn = document.getElementById('chatUnpinBtn');
+  if (unpinBtn) {
+    unpinBtn.classList.toggle('hidden', !canManageSubject(CHAT_STATE.activeSubjectId));
+  }
+  bar.classList.remove('hidden');
+}
+
+function renderChatMessagesList(autoScroll = false) {
+  const area = document.getElementById('chatMessagesArea');
+  if (!area) return;
+
+  const query = (CHAT_STATE.searchQuery || '').trim().toLowerCase();
+  const allMsgs = CHAT_STATE.messagesOrder
+    .map(id => CHAT_STATE.messagesMap[id])
+    .filter(Boolean)
+    .sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0));
+
+  const visibleMsgs = query
+    ? allMsgs.filter(m => !m.deleted && ((m.text || '').toLowerCase().includes(query) || (m.name || '').toLowerCase().includes(query)))
+    : allMsgs;
+
+  const countEl = document.getElementById('chatSearchCount');
+  if (countEl) {
+    countEl.textContent = query ? `${visibleMsgs.length} نتيجة` : '';
+  }
+
+  if (visibleMsgs.length === 0) {
+    area.innerHTML = query
+      ? `<div class="chat-empty-state"><i class="fa-solid fa-magnifying-glass"></i><h5>لا توجد نتائج مطابقة</h5><p>لم يتم العثور على رسائل تحتوي على "${escapeHtml(CHAT_STATE.searchQuery)}"</p></div>`
+      : `<div class="chat-empty-state"><i class="fa-regular fa-comments"></i><h5>ابدأ المحادثة مع زملائك</h5><p>هذه الغرفة مخصصة للطلاب المسجلين في المادة فقط. اسأل، شارك ملخصاً، أو ناقش المحاضرة!</p></div>`;
+    return;
+  }
+
+  const myUid = APP_STATE.user.id;
+  const isAdminHere = canManageSubject(CHAT_STATE.activeSubjectId);
+  let lastDateLabel = '';
+  let prevUid = null;
+  let prevTs = 0;
+
+  const htmlParts = [];
+
+  visibleMsgs.forEach(m => {
+    const dateLabel = formatChatDateGroup(m.ts || Date.now());
+    if (dateLabel !== lastDateLabel) {
+      htmlParts.push(`<div class="chat-date-divider"><span>${escapeHtml(dateLabel)}</span></div>`);
+      lastDateLabel = dateLabel;
+      prevUid = null;
+    }
+
+    const isMine = m.uid === myUid;
+    const isGrouped = prevUid === m.uid && (Number(m.ts || 0) - prevTs) < 5 * 60 * 1000;
+    prevUid = m.uid;
+    prevTs = Number(m.ts || 0);
+
+    const avatarColor = getSenderColor(m.uid);
+    const initial = (m.name || 'ط').trim().charAt(0);
+    const roleTag = m.role === 'super'
+      ? '<span class="chat-role-badge super">مسؤول عام</span>'
+      : (m.role === 'admin' ? '<span class="chat-role-badge">أدمن المادة</span>' : '');
+
+    // الاقتباس / الرد
+    const quoteHtml = (m.replyTo && !m.deleted) ? `
+      <div class="chat-quote-box" onclick="event.stopPropagation(); jumpToChatMessage('${escapeJsArg(m.replyTo.id)}');">
+        <strong>${escapeHtml(m.replyTo.name || 'رسالة')}</strong>
+        <span>${escapeHtml(m.replyTo.text || '')}</span>
+      </div>` : '';
+
+    // التفاعلات
+    const reactionsObj = m.reactions || {};
+    const reactionPills = Object.keys(reactionsObj).map(emoji => {
+      const usersMap = reactionsObj[emoji] || {};
+      const uids = Object.keys(usersMap).filter(k => usersMap[k]);
+      if (!uids.length) return '';
+      const iReacted = !!usersMap[myUid];
+      return `<button type="button" class="chat-reaction-pill ${iReacted ? 'reacted' : ''}" onclick="event.stopPropagation(); toggleMessageReaction('${m.id}', '${emoji}')">${emoji} <span>${uids.length}</span></button>`;
+    }).filter(Boolean).join('');
+
+    const showReactTray = CHAT_STATE.activeReactionMsgId === m.id && !m.deleted;
+    const reactTrayHtml = showReactTray ? `
+      <div class="chat-react-tray" onclick="event.stopPropagation()">
+        ${QUICK_REACTIONS.map(em => `<button type="button" class="chat-react-opt" onclick="toggleMessageReaction('${m.id}', '${em}')">${em}</button>`).join('')}
+      </div>` : '';
+
+    const actionsHtml = !m.deleted ? `
+      <div class="chat-msg-actions" onclick="event.stopPropagation()">
+        <button type="button" class="chat-act-btn" onclick="openReactionTrayFor('${m.id}')" title="تفاعل"><i class="fa-regular fa-face-smile"></i></button>
+        <button type="button" class="chat-act-btn" onclick="startReplyToMessage('${m.id}')" title="رد"><i class="fa-solid fa-reply"></i></button>
+        <button type="button" class="chat-act-btn" onclick="copyChatMessageText('${m.id}')" title="نسخ"><i class="fa-regular fa-copy"></i></button>
+        ${isMine ? `<button type="button" class="chat-act-btn" onclick="startEditChatMessage('${m.id}')" title="تعديل"><i class="fa-solid fa-pen"></i></button>` : ''}
+        ${isAdminHere ? `<button type="button" class="chat-act-btn" onclick="pinSubjectChatMessage('${m.id}')" title="تثبيت أعلى الدردشة"><i class="fa-solid fa-thumbtack"></i></button>` : ''}
+        ${(isMine || isAdminHere) ? `<button type="button" class="chat-act-btn danger" onclick="deleteChatMessage('${m.id}')" title="حذف"><i class="fa-regular fa-trash-can"></i></button>` : ''}
+      </div>` : '';
+
+    const bodyContent = m.deleted
+      ? `<div class="chat-msg-text"><i class="fa-solid fa-ban" style="font-size:0.75rem;margin-left:5px;"></i>تم حذف هذه الرسالة</div>`
+      : `<div class="chat-msg-text">${linkifyAndHighlightChatText(m.text, CHAT_STATE.searchQuery)}</div>`;
+
+    htmlParts.push(`
+      <div class="chat-msg-row ${isMine ? 'is-mine' : 'is-other'} ${isGrouped ? 'grouped' : ''} ${showReactTray ? 'actions-open' : ''}"
+           id="chatmsg-${m.id}"
+           onclick="toggleMobileMsgActions(event, '${m.id}')">
+        ${!isMine ? `<div class="chat-msg-avatar ${isGrouped ? 'spacer' : ''}" style="background:${avatarColor}">${escapeHtml(initial)}</div>` : ''}
+        <div class="chat-bubble-wrap">
+          ${actionsHtml}
+          <div class="chat-bubble ${m.deleted ? 'is-deleted' : ''}">
+            ${(!isMine && !isGrouped) ? `
+              <div class="chat-sender-head">
+                <span class="chat-sender-name" style="color:${avatarColor}">${escapeHtml(m.name || 'طالب')}</span>
+                ${roleTag}
+              </div>` : ''}
+            ${quoteHtml}
+            ${bodyContent}
+            <div class="chat-msg-meta">
+              ${m.edited && !m.deleted ? '<span>معدّلة</span>' : ''}
+              <span>${formatChatTime(m.ts)}</span>
+              ${isMine && !m.deleted ? '<i class="fa-solid fa-check-double chat-ticks"></i>' : ''}
+            </div>
+          </div>
+          ${reactTrayHtml}
+          ${reactionPills ? `<div class="chat-reactions-row">${reactionPills}</div>` : ''}
+        </div>
+      </div>`);
+  });
+
+  area.innerHTML = htmlParts.join('');
+  if (autoScroll) {
+    scrollChatToBottom(false);
+  }
+}
+
+function toggleMobileMsgActions(e, msgId) {
+  if (e.target.closest('a, button, .chat-quote-box')) return;
+  const row = document.getElementById('chatmsg-' + msgId);
+  if (!row) return;
+  const wasOpen = row.classList.contains('actions-open');
+  document.querySelectorAll('.chat-msg-row.actions-open').forEach(r => r.classList.remove('actions-open'));
+  if (!wasOpen) row.classList.add('actions-open');
+}
+
+function closeChatPopovers(e) {
+  if (e && e.target.closest('.chat-msg-row, .chat-online-popover')) return;
+  if (CHAT_STATE.activeReactionMsgId) {
+    CHAT_STATE.activeReactionMsgId = null;
+    renderChatMessagesList(false);
+  }
+  document.querySelectorAll('.chat-msg-row.actions-open').forEach(r => r.classList.remove('actions-open'));
+  const pop = document.getElementById('chatOnlinePopover');
+  if (pop) pop.classList.add('hidden');
+  CHAT_STATE.onlinePopoverOpen = false;
+}
+
+function isChatNearBottom() {
+  const area = document.getElementById('chatMessagesArea');
+  if (!area) return true;
+  return (area.scrollHeight - area.scrollTop - area.clientHeight) < 120;
+}
+
+function onChatMessagesScroll() {
+  const near = isChatNearBottom();
+  if (near) {
+    CHAT_STATE.unreadWhileScrolledUp = 0;
+    if (CHAT_STATE.activeSubjectId) {
+      setSubjectChatSeen(CHAT_STATE.activeSubjectId, Date.now());
+    }
+  }
+  updateChatScrollBtn();
+}
+
+function updateChatScrollBtn() {
+  const btn = document.getElementById('chatScrollBottomBtn');
+  const badge = document.getElementById('chatScrollUnreadBadge');
+  if (!btn) return;
+  const show = !isChatNearBottom();
+  btn.classList.toggle('hidden', !show);
+  if (badge) {
+    const c = CHAT_STATE.unreadWhileScrolledUp;
+    badge.textContent = String(c);
+    badge.classList.toggle('hidden', c === 0);
+  }
+}
+
+function scrollChatToBottom(smooth = true) {
+  const area = document.getElementById('chatMessagesArea');
+  if (!area) return;
+  area.scrollTo({ top: area.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  CHAT_STATE.unreadWhileScrolledUp = 0;
+  updateChatScrollBtn();
+}
+
+function jumpToChatMessage(msgId) {
+  if (!msgId) return;
+  const el = document.getElementById('chatmsg-' + msgId);
+  if (!el) return showToast('الرسالة الأصلية غير موجودة في الرسائل المحمّلة حالياً.', 'info');
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('pulse-highlight');
+  setTimeout(() => el.classList.remove('pulse-highlight'), 1400);
+}
+
+/* إدخال وإرسال الرسائل */
+function onChatInputChange(ta) {
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(ta.scrollHeight, 110) + 'px';
+
+  if (CHAT_STATE.myTypingRef && APP_STATE.user) {
+    if (ta.value.trim().length > 0) {
+      CHAT_STATE.myTypingRef.set({ name: APP_STATE.user.name, ts: Date.now() }).catch(() => {});
+      if (CHAT_STATE.typingTimer) clearTimeout(CHAT_STATE.typingTimer);
+      CHAT_STATE.typingTimer = setTimeout(() => {
+        if (CHAT_STATE.myTypingRef) CHAT_STATE.myTypingRef.remove().catch(() => {});
+      }, 3200);
+    } else {
+      CHAT_STATE.myTypingRef.remove().catch(() => {});
+    }
+  }
+}
+
+function onChatInputKeydown(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendChatMessage();
+  }
+}
+
+async function sendChatMessage() {
+  const ta = document.getElementById('chatInputTextarea');
+  if (!ta || !CHAT_STATE.db || !CHAT_STATE.activeSubjectId || !APP_STATE.user) return;
+  const text = ta.value.trim();
+  if (!text) return;
+
+  const subjectId = CHAT_STATE.activeSubjectId;
+  if (!canAccessSubjectChat(subjectId)) {
+    return showToast('يجب تسجيل المادة أولاً للمشاركة في الدردشة.', 'error');
+  }
+
+  // إيقاف مؤشر الكتابة فوراً
+  if (CHAT_STATE.myTypingRef) CHAT_STATE.myTypingRef.remove().catch(() => {});
+
+  // وضع تعديل رسالة موجودة
+  if (CHAT_STATE.editingMsgId) {
+    const editId = CHAT_STATE.editingMsgId;
+    cancelChatContext();
+    ta.value = '';
+    ta.style.height = 'auto';
+    try {
+      await CHAT_STATE.db.ref(`chatRooms/${subjectId}/messages/${editId}`).update({
+        text: text,
+        edited: true
+      });
+      SoundEngine.playOutgoingMessage();
+    } catch (err) {
+      showToast('تعذر تعديل الرسالة: ' + err.message, 'error');
+    }
+    return;
+  }
+
+  const u = APP_STATE.user;
+  const roleStr = isUserSuperAdmin() ? 'super' : (canManageSubject(subjectId) ? 'admin' : 'student');
+  const payload = {
+    uid: u.id,
+    name: u.name,
+    role: roleStr,
+    text: text,
+    ts: Date.now(),
+    edited: false,
+    deleted: false
+  };
+  if (CHAT_STATE.replyTo) {
+    payload.replyTo = CHAT_STATE.replyTo;
+  }
+
+  cancelChatContext();
+  ta.value = '';
+  ta.style.height = 'auto';
+  if (CHAT_STATE.emojiOpen) toggleChatEmojiPanel(false);
+
+  try {
+    await CHAT_STATE.db.ref(`chatRooms/${subjectId}/messages`).push(payload);
+    SoundEngine.playOutgoingMessage();
+    scrollChatToBottom(true);
+  } catch (err) {
+    showToast('فشل إرسال الرسالة: ' + err.message, 'error');
+  }
+}
+
+/* الرد والتعديل والحذف والتثبيت والتفاعلات */
+function startReplyToMessage(msgId) {
+  const m = CHAT_STATE.messagesMap[msgId];
+  if (!m || m.deleted) return;
+  CHAT_STATE.editingMsgId = null;
+  CHAT_STATE.replyTo = {
+    id: m.id,
+    name: m.name || 'طالب',
+    text: (m.text || '').slice(0, 120)
+  };
+  showChatContextStrip(`الرد على ${m.name}`, CHAT_STATE.replyTo.text);
+  const ta = document.getElementById('chatInputTextarea');
+  if (ta) ta.focus();
+}
+
+function startEditChatMessage(msgId) {
+  const m = CHAT_STATE.messagesMap[msgId];
+  if (!m || m.deleted || m.uid !== APP_STATE.user.id) return;
+  CHAT_STATE.replyTo = null;
+  CHAT_STATE.editingMsgId = msgId;
+  showChatContextStrip('تعديل رسالتك', (m.text || '').slice(0, 120));
+  const ta = document.getElementById('chatInputTextarea');
+  if (ta) {
+    ta.value = m.text || '';
+    onChatInputChange(ta);
+    ta.focus();
+  }
+}
+
+function showChatContextStrip(title, snippet) {
+  document.getElementById('chatContextTitle').textContent = title;
+  document.getElementById('chatContextSnippet').textContent = snippet;
+  document.getElementById('chatContextStrip').classList.remove('hidden');
+}
+
+function cancelChatContext() {
+  CHAT_STATE.replyTo = null;
+  CHAT_STATE.editingMsgId = null;
+  const strip = document.getElementById('chatContextStrip');
+  if (strip) strip.classList.add('hidden');
+}
+
+function openReactionTrayFor(msgId) {
+  CHAT_STATE.activeReactionMsgId = CHAT_STATE.activeReactionMsgId === msgId ? null : msgId;
+  renderChatMessagesList(false);
+}
+
+async function toggleMessageReaction(msgId, emoji) {
+  if (!CHAT_STATE.db || !CHAT_STATE.activeSubjectId || !APP_STATE.user) return;
+  const m = CHAT_STATE.messagesMap[msgId];
+  if (!m || m.deleted) return;
+  const myUid = APP_STATE.user.id;
+  const already = !!(m.reactions && m.reactions[emoji] && m.reactions[emoji][myUid]);
+  CHAT_STATE.activeReactionMsgId = null;
+  try {
+    const ref = CHAT_STATE.db.ref(`chatRooms/${CHAT_STATE.activeSubjectId}/messages/${msgId}/reactions/${emoji}/${myUid}`);
+    if (already) await ref.remove();
+    else {
+      await ref.set(true);
+      SoundEngine.playReactionTick();
+    }
+  } catch (err) {
+    showToast('تعذر حفظ التفاعل.', 'error');
+  }
+}
+
+function copyChatMessageText(msgId) {
+  const m = CHAT_STATE.messagesMap[msgId];
+  if (!m || !m.text) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(m.text).then(() => showToast('تم نسخ نص الرسالة.', 'success')).catch(() => {});
+  }
+}
+
+async function deleteChatMessage(msgId) {
+  const m = CHAT_STATE.messagesMap[msgId];
+  if (!m || !CHAT_STATE.db || !CHAT_STATE.activeSubjectId) return;
+  if (m.uid !== APP_STATE.user.id && !canManageSubject(CHAT_STATE.activeSubjectId)) return;
+  if (!confirm('هل تريد حذف هذه الرسالة؟')) return;
+  try {
+    await CHAT_STATE.db.ref(`chatRooms/${CHAT_STATE.activeSubjectId}/messages/${msgId}`).update({
+      deleted: true,
+      text: '',
+      reactions: null
+    });
+    if (CHAT_STATE.pinnedMessage && CHAT_STATE.pinnedMessage.id === msgId) {
+      await unpinSubjectChatMessage();
+    }
+    showToast('تم حذف الرسالة.', 'info');
+  } catch (err) {
+    showToast('تعذر حذف الرسالة: ' + err.message, 'error');
+  }
+}
+
+async function pinSubjectChatMessage(msgId) {
+  if (!canManageSubject(CHAT_STATE.activeSubjectId) || !CHAT_STATE.db) return;
+  const m = CHAT_STATE.messagesMap[msgId];
+  if (!m || m.deleted) return;
+  try {
+    await CHAT_STATE.db.ref(`chatRooms/${CHAT_STATE.activeSubjectId}/pinned`).set({
+      id: m.id,
+      senderName: m.name || '',
+      text: (m.text || '').slice(0, 140),
+      pinnedBy: APP_STATE.user.name,
+      ts: Date.now()
+    });
+    showToast('تم تثبيت الرسالة أعلى غرفة الدردشة.', 'success');
+  } catch (err) {
+    showToast('تعذر تثبيت الرسالة.', 'error');
+  }
+}
+
+async function unpinSubjectChatMessage() {
+  if (!canManageSubject(CHAT_STATE.activeSubjectId) || !CHAT_STATE.db) return;
+  try {
+    await CHAT_STATE.db.ref(`chatRooms/${CHAT_STATE.activeSubjectId}/pinned`).remove();
+    showToast('تم إلغاء تثبيت الرسالة.', 'info');
+  } catch (err) {}
+}
+
+/* أدوات واجهة الدردشة (الإيموجي + البحث + المتصلون) */
+function toggleChatEmojiPanel(force) {
+  const panel = document.getElementById('chatEmojiPanel');
+  const btn = document.getElementById('chatEmojiToggleBtn');
+  if (!panel) return;
+  CHAT_STATE.emojiOpen = typeof force === 'boolean' ? force : !CHAT_STATE.emojiOpen;
+  panel.classList.toggle('hidden', !CHAT_STATE.emojiOpen);
+  if (btn) btn.classList.toggle('active', CHAT_STATE.emojiOpen);
+}
+
+function insertChatEmoji(emoji) {
+  const ta = document.getElementById('chatInputTextarea');
+  if (!ta) return;
+  const start = ta.selectionStart || ta.value.length;
+  const end = ta.selectionEnd || ta.value.length;
+  ta.value = ta.value.slice(0, start) + emoji + ta.value.slice(end);
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = start + emoji.length;
+  onChatInputChange(ta);
+}
+
+function toggleChatSearchBar(force) {
+  const bar = document.getElementById('chatSearchBar');
+  const btn = document.getElementById('chatSearchToggleBtn');
+  const inp = document.getElementById('chatSearchInput');
+  if (!bar) return;
+  CHAT_STATE.searchOpen = typeof force === 'boolean' ? force : !CHAT_STATE.searchOpen;
+  bar.classList.toggle('hidden', !CHAT_STATE.searchOpen);
+  if (btn) btn.classList.toggle('active', CHAT_STATE.searchOpen);
+  if (CHAT_STATE.searchOpen && inp) {
+    inp.focus();
+  } else {
+    CHAT_STATE.searchQuery = '';
+    if (inp) inp.value = '';
+    renderChatMessagesList(false);
+  }
+}
+
+function onChatSearchInput(val) {
+  CHAT_STATE.searchQuery = val || '';
+  renderChatMessagesList(false);
+}
+
+function toggleChatOnlinePopover() {
+  const pop = document.getElementById('chatOnlinePopover');
+  if (!pop) return;
+  CHAT_STATE.onlinePopoverOpen = !CHAT_STATE.onlinePopoverOpen;
+  pop.classList.toggle('hidden', !CHAT_STATE.onlinePopoverOpen);
+}
+
+/* ============================================================================
+ * إعدادات Firebase في لوحة تحكم الأدمن (Super Admin فقط)
+ * ============================================================================ */
+function renderAdminFirebaseSection() {
+  const cfg = APP_STATE.firebaseConfig || {};
+  const badge = document.getElementById('adminFbStatusBadge');
+  if (badge) {
+    if (cfg.enabled && cfg.databaseURL) {
+      badge.textContent = 'متصل ومُفعّل';
+      badge.className = 'code-pill green';
+    } else {
+      badge.textContent = 'غير مُفعّل بعد';
+      badge.className = 'code-pill amber';
+    }
+  }
+
+  const map = {
+    fbApiKey: cfg.apiKey || '',
+    fbProjectId: cfg.projectId || '',
+    fbDatabaseUrl: cfg.databaseURL || '',
+    fbAuthDomain: cfg.authDomain || '',
+    fbAppId: cfg.appId || ''
+  };
+  Object.keys(map).forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.value) el.value = map[id];
+  });
+  const enEl = document.getElementById('fbEnabled');
+  if (enEl && cfg.apiKey) enEl.checked = cfg.enabled !== false;
+}
+
+function parsePastedFirebaseConfig() {
+  const raw = (document.getElementById('fbRawPaste').value || '').trim();
+  if (!raw) return showToast('الصق كود firebaseConfig أولاً في المربع.', 'info');
+
+  const extract = (key) => {
+    const m = raw.match(new RegExp(`["']?${key}["']?\\s*:\\s*["']([^"']+)["']`));
+    return m ? m[1].trim() : '';
+  };
+
+  const apiKey = extract('apiKey');
+  const authDomain = extract('authDomain');
+  const databaseURL = extract('databaseURL');
+  const projectId = extract('projectId');
+  const appId = extract('appId');
+
+  if (!apiKey && !databaseURL && !projectId) {
+    return showToast('لم يتم التعرف على حقول firebaseConfig في النص الملصق.', 'error');
+  }
+
+  if (apiKey) document.getElementById('fbApiKey').value = apiKey;
+  if (authDomain) document.getElementById('fbAuthDomain').value = authDomain;
+  if (databaseURL) document.getElementById('fbDatabaseUrl').value = databaseURL;
+  if (projectId) document.getElementById('fbProjectId').value = projectId;
+  if (appId) document.getElementById('fbAppId').value = appId;
+
+  showToast('تم استخراج بيانات Firebase بنجاح! راجع الحقول ثم اضغط "حفظ وتفعيل الدردشة".', 'success');
+}
+
+async function handleSaveFirebaseConfig(e) {
+  e.preventDefault();
+  const payload = {
+    apiKey: document.getElementById('fbApiKey').value.trim(),
+    projectId: document.getElementById('fbProjectId').value.trim(),
+    databaseURL: document.getElementById('fbDatabaseUrl').value.trim(),
+    authDomain: document.getElementById('fbAuthDomain').value.trim(),
+    appId: document.getElementById('fbAppId').value.trim(),
+    enabled: document.getElementById('fbEnabled').checked
+  };
+
+  showLoader('جاري حفظ إعدادات الدردشة الفورية...');
+  try {
+    const res = await callApi('saveFirebaseConfig', payload);
+    hideLoader();
+    showToast(res.message, res.success ? 'success' : 'error');
+    if (res.success) {
+      APP_STATE.firebaseConfig = res.firebaseConfig;
+      initFirebaseChatIfConfigured();
+      loadAppData(false);
+    }
+  } catch (err) {
+    hideLoader();
+    showToast(err.message, 'error');
+  }
+}
+
+async function testFirebaseChatConnection() {
+  const apiKey = document.getElementById('fbApiKey').value.trim();
+  const projectId = document.getElementById('fbProjectId').value.trim();
+  const databaseURL = document.getElementById('fbDatabaseUrl').value.trim();
+  if (!apiKey || !databaseURL || !projectId) {
+    return showToast('أدخل apiKey و projectId و databaseURL أولاً لاختبار الاتصال.', 'error');
+  }
+  if (typeof firebase === 'undefined') {
+    return showToast('مكتبة Firebase لم تُحمّل بعد، تحقق من اتصال الإنترنت.', 'error');
+  }
+
+  showLoader('جاري اختبار الاتصال بقاعدة بيانات Firebase...');
+  try {
+    const testApp = firebase.initializeApp({ apiKey, databaseURL, projectId }, 'epse_test_' + Date.now());
+    const testDb = testApp.database();
+    await testDb.ref('chatRooms/_ping_test').set({ ts: Date.now() });
+    await testDb.ref('chatRooms/_ping_test').remove();
+    testApp.delete().catch(() => {});
+    hideLoader();
+    SoundEngine.playNotificationAlert();
+    showToast('الاتصال بـ Firebase ناجح 100%! يمكنك الآن الحفظ والتفعيل.', 'success');
+  } catch (err) {
+    hideLoader();
+    showToast('فشل الاتصال بـ Firebase: ' + (err.message || 'تأكد من رابط قاعدة البيانات وقواعد Rules.'), 'error');
+  }
+}
+
+function copyFirebaseRules() {
+  const pre = document.getElementById('firebaseRulesPre');
+  if (!pre) return;
+  const txt = pre.textContent;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => showToast('تم نسخ قواعد Firebase بنجاح!', 'success')).catch(() => {});
+  }
 }

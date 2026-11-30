@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,14 +7,14 @@
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
   <link rel="stylesheet" href="styles.css">
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#050a18">
+  <meta name="theme-color" content="#f5f7fa">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="منصة هندسة الطاقة والنظم الكهربية">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="هندسة الطاقة">
   <link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
@@ -30,20 +30,17 @@
   <div id="toastContainer" class="toast-container"></div>
 
   <!-- ======================================================== -->
-  <!-- شاشة تسجيل الدخول وإنشاء الحساب (تصميم فاخر) -->
+  <!-- شاشة تسجيل الدخول وإنشاء الحساب (تصميم هادئ ومنظم) -->
   <!-- ======================================================== -->
   <section id="authSection" class="auth-wrapper">
-    <div class="auth-ambient-1"></div>
-    <div class="auth-ambient-2"></div>
-    <div class="auth-grid-overlay"></div>
     <div class="auth-card">
       <div class="auth-header">
         <div class="brand-logo-ring">
           <img src="logo.png" alt="شعار برنامج هندسة الطاقة والنظم الكهربية" class="brand-logo-img">
         </div>
-        <span class="auth-subtitle-tag"><i class="fa-solid fa-bolt"></i> كلية الهندسة — جامعة طنطا</span>
+        <span class="auth-subtitle-tag">كلية الهندسة — جامعة طنطا</span>
         <h1>منصة هندسة الطاقة والنظم الكهربية</h1>
-        <p>بوابة أكاديمية متكاملة للجداول والمكتبة الدراسية ومتابعة التقدير التراكمي</p>
+        <p>بوابة أكاديمية هادئة ومنظمة للجداول والمكتبة الدراسية والتقدير التراكمي</p>
       </div>
 
       <div class="auth-tabs">
@@ -105,8 +102,11 @@
       </form>
 
       <div class="auth-footer">
+        <a href="https://chat.whatsapp.com/BdD3W3vi0plLGeRWTkLFlA?s=cl&p=a&iam=2" target="_blank" rel="noopener" class="auth-support-link">
+          <i class="fa-brands fa-whatsapp"></i> تواصل مع الدعم الفني
+        </a>
         <button class="btn-icon-text" onclick="toggleTheme()">
-          <i class="fa-solid fa-circle-half-stroke"></i> تبديل المظهر (ليلي / نهاري)
+          <i class="fa-solid fa-circle-half-stroke"></i> تبديل المظهر
         </button>
       </div>
     </div>
@@ -116,7 +116,7 @@
   <!-- واجهة التطبيق الرئيسية -->
   <!-- ======================================================== -->
   <div id="appShell" class="app-shell hidden">
-    <!-- القائمة الجانبية الفاخرة للكمبيوتر -->
+    <!-- القائمة الجانبية الهادئة للكمبيوتر -->
     <aside class="sidebar">
       <div class="sidebar-brand">
         <div class="sidebar-logo-frame">
@@ -139,11 +139,11 @@
           <span>صفحتي الدراسية والـ GPA</span>
         </button>
         <button class="nav-item" data-page="schedule" onclick="navigateTo('schedule')">
-          <i class="fa-solid fa-table-list"></i>
+          <i class="fa-solid fa-calendar-days"></i>
           <span>جدول المواعيد والامتحانات</span>
         </button>
         <button class="nav-item" data-page="subjects" onclick="navigateTo('subjects')">
-          <i class="fa-solid fa-layer-group"></i>
+          <i class="fa-solid fa-book-open"></i>
           <span>المواد والمكتبة</span>
         </button>
         <button class="nav-item" data-page="hub" onclick="navigateTo('hub')">
@@ -151,7 +151,7 @@
           <span>البرامج والمصادر</span>
         </button>
 
-        <span class="nav-group-label admin-only hidden" style="margin-top:14px;">الإدارة والتحكم</span>
+        <span class="nav-group-label admin-only hidden" style="margin-top:12px;">الإدارة والتحكم</span>
         <button class="nav-item admin-only hidden" data-page="admin" onclick="navigateTo('admin')">
           <i class="fa-solid fa-sliders"></i>
           <span>لوحة تحكم الأدمن</span>
@@ -176,7 +176,7 @@
 
     <!-- المحتوى الرئيسي -->
     <div class="main-wrapper">
-      <!-- الشريط العلوي الزجاجي -->
+      <!-- الشريط العلوي البسيط والمنظم -->
       <header class="topbar">
         <div class="topbar-right">
           <div class="mobile-brand-mini">
@@ -189,14 +189,41 @@
         </div>
 
         <div class="topbar-left">
+          <!-- زر التحديث (يظهر فقط إذا كانت نسخة التطبيق المثبتة قديمة) -->
+          <button class="topbar-update-btn hidden" id="topbarUpdateBtn" title="يتوفر تحديث جديد للتطبيق" onclick="openAppUpdateModal()">
+            <i class="fa-solid fa-cloud-arrow-down"></i>
+            <span class="update-label">تحديث متاح</span>
+          </button>
+
+          <!-- أيقونة الدعم الفني (واتساب) -->
+          <a href="https://chat.whatsapp.com/BdD3W3vi0plLGeRWTkLFlA?s=cl&p=a&iam=2"
+             target="_blank" rel="noopener"
+             class="topbar-support-btn"
+             title="الدعم الفني — مجموعة واتساب">
+            <i class="fa-brands fa-whatsapp"></i>
+            <span class="support-label">الدعم الفني</span>
+          </a>
+
+          <!-- زر سجل الإشعارات المحفوظة -->
+          <button class="icon-btn notif-trigger-btn" id="notificationsBtn" title="سجل الإشعارات المرسلة" onclick="openNotificationsModal()">
+            <i class="fa-regular fa-bell"></i>
+            <span id="notifUnreadBadge" class="notif-dot-badge hidden">0</span>
+          </button>
+
+          <!-- زر تفعيل / كتم صوت الإشعارات والدردشة -->
+          <button class="icon-btn" id="soundToggleTopBtn" title="صوت الإشعارات والرسائل" onclick="toggleNotificationSound()">
+            <i class="fa-solid fa-volume-high"></i>
+          </button>
+
           <button class="icon-btn" id="refreshBtn" title="تحديث البيانات" onclick="refreshData(true)">
             <i class="fa-solid fa-arrows-rotate"></i>
           </button>
-          <button class="icon-btn" id="themeToggleBtn" title="تبديل المظهر" onclick="toggleTheme()">
+
+          <button class="icon-btn" id="themeToggleBtn" title="تبديل المظهر (نهاري / ليلي)" onclick="toggleTheme()">
             <i class="fa-solid fa-moon"></i>
           </button>
 
-          <!-- شريحة المستخدم الظاهرة دائماً بالأعلى -->
+          <!-- شريحة المستخدم -->
           <div class="user-menu-wrapper" id="userMenuWrapper">
             <button class="user-pill-btn" id="userMenuTrigger" onclick="toggleUserDropdown(event)">
               <div class="user-avatar" id="topbarAvatar">م</div>
@@ -211,16 +238,30 @@
               <div class="dropdown-user-header">
                 <strong id="dropdownUserName">اسم المستخدم</strong>
                 <span id="dropdownUserEmail">user@university.edu</span>
+                <span id="dropdownAppVersionRow" class="dropdown-version-tag hidden">إصدار التطبيق: <strong id="dropdownAppVersionText">v2.0</strong></span>
               </div>
               <div class="dropdown-divider"></div>
+              <button class="dropdown-item update-highlight hidden" id="dropdownUpdateAppBtn" onclick="openAppUpdateModal(); document.getElementById('userDropdown').classList.add('hidden');">
+                <i class="fa-solid fa-cloud-arrow-down"></i>
+                <span id="dropdownUpdateAppLabel">تحديث التطبيق</span>
+              </button>
               <button class="dropdown-item" onclick="navigateTo('portal'); document.getElementById('userDropdown').classList.add('hidden');">
                 <i class="fa-solid fa-graduation-cap"></i>
                 <span>صفحتي وموادي والـ GPA</span>
+              </button>
+              <button class="dropdown-item" onclick="openOnboardingSubjectsModal(true); document.getElementById('userDropdown').classList.add('hidden');">
+                <i class="fa-solid fa-list-check"></i>
+                <span>تعديل المواد المسجلة</span>
+              </button>
+              <button class="dropdown-item" onclick="openNotificationsModal(); document.getElementById('userDropdown').classList.add('hidden');">
+                <i class="fa-regular fa-bell"></i>
+                <span>سجل الإشعارات المرسلة</span>
               </button>
               <button class="dropdown-item" onclick="openChangePasswordModal()">
                 <i class="fa-solid fa-key"></i>
                 <span>تغيير كلمة المرور</span>
               </button>
+              <div class="dropdown-divider"></div>
               <button class="dropdown-item danger" onclick="handleLogout()">
                 <i class="fa-solid fa-arrow-right-from-bracket"></i>
                 <span>تسجيل الخروج</span>
@@ -230,71 +271,84 @@
         </div>
       </header>
 
-      <!-- شريط التنبيه العاجل (< 48 ساعة) -->
-      <div id="urgentAlertBar" class="urgent-bar hidden">
-        <div class="urgent-bar-content">
-          <span class="urgent-pulse-icon"><i class="fa-solid fa-bell"></i></span>
-          <span id="urgentAlertText"></span>
-        </div>
-        <button class="urgent-bar-btn" onclick="navigateTo('schedule')">عرض الجدول</button>
-      </div>
-
       <!-- حاوية الصفحات -->
       <main class="content-area">
 
         <!-- ================================================ -->
-        <!-- 1. الصفحة الرئيسية (بدون قائمة التحديثات والإشعارات) -->
+        <!-- 1. الصفحة الرئيسية (هادئة ومنظمة مع قائمة موحّدة للتنبيهات والأقرب والتقارير) -->
         <!-- ================================================ -->
         <section id="page-home" class="page-section">
-          <!-- البانر الهندسي الفاخر والعداد التنازلي -->
-          <div class="hero-countdown" id="countdownCard">
-            <div class="hero-mesh"></div>
-            <div class="hero-grid-bg"></div>
-            <div class="hero-info">
-              <div class="hero-eyebrow">
-                <i class="fa-solid fa-bolt"></i>
-                <span>أقرب اختبار أو تسليم قادم في جدولك</span>
-              </div>
-              <h3 id="countdownTitle">لا توجد اختبارات قادمة حالياً</h3>
-              <p id="countdownMeta" class="hero-meta"></p>
-              <div id="countdownScope" class="hero-scope hidden"></div>
-            </div>
-            <div class="countdown-timer" id="countdownTimer">
-              <div class="time-box"><span id="cdDays">00</span><small>يوم</small></div>
-              <div class="time-box"><span id="cdHours">00</span><small>ساعة</small></div>
-              <div class="time-box"><span id="cdMinutes">00</span><small>دقيقة</small></div>
-              <div class="time-box"><span id="cdSeconds">00</span><small>ثانية</small></div>
-            </div>
-          </div>
 
-          <!-- دعوة سريعة لاختيار المواد إذا لم يحدد الطالب مواده بعد -->
+          <!-- دعوة هادئة لتحديد المواد إذا تخطّى الطالب النافذة الأولى -->
           <div id="setupSubjectsPrompt" class="setup-prompt-card hidden">
             <div class="setup-prompt-info">
-              <div class="setup-prompt-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+              <div class="setup-prompt-icon"><i class="fa-solid fa-list-check"></i></div>
               <div>
-                <h4>خصّص منصتك بموادك المسجلة هذا الترم!</h4>
-                <p>اختر المواد المسجلة عليك من "صفحتي الدراسية" ليظهر لك جدولك الخاص وموادك فقط تلقائياً في كل مرة.</p>
+                <h4>حدّد المواد المسجلة عليك هذا الفصل</h4>
+                <p>اختيار موادك المسجلة يُخصّص جدول المواعيد والمكتبة الدراسية لتناسب جدولك فقط.</p>
               </div>
             </div>
-            <button class="btn btn-primary btn-sm" onclick="navigateTo('portal')">
-              <i class="fa-solid fa-sliders"></i> اختيار موادي الآن
+            <button class="btn btn-primary btn-sm" onclick="openOnboardingSubjectsModal(true)">
+              <i class="fa-solid fa-sliders"></i> تحديد موادي الآن
             </button>
           </div>
 
-          <!-- تنبيه متابعة التقارير القريبة -->
-          <div id="reportCheckinCard" class="report-checkin-card hidden"></div>
+          <!-- القائمة الواحدة الموحّدة والمنظمة: أقرب اختبار/تسليم + التنبيهات العاجلة + متابعة التقارير -->
+          <div class="panel-card focus-unified-card" id="homeFocusCard">
+            <div class="panel-header">
+              <div class="panel-title">
+                <span class="panel-icon"><i class="fa-regular fa-compass"></i></span>
+                <div>
+                  <h3>ملخص المواعيد والتنبيهات القريبة</h3>
+                  <small>أقرب اختبار أو تسليم والتنبيهات العاجلة ومتابعة التقارير في قائمة واحدة منظمة</small>
+                </div>
+              </div>
+              <div class="panel-header-actions">
+                <button class="btn btn-outline btn-xs" onclick="openNotificationsModal()">
+                  <i class="fa-regular fa-bell"></i> سجل الإشعارات
+                </button>
+              </div>
+            </div>
 
-          <!-- بطاقات Bento للإحصائيات الذكية -->
+            <!-- القسم العلوي داخل القائمة الموحدة: أقرب موعد مع عداد هادئ -->
+            <div class="focus-next-strip" id="focusNextStrip">
+              <div class="focus-next-info">
+                <span class="focus-tag" id="focusNextTag">أقرب اختبار أو تسليم</span>
+                <h4 id="countdownTitle">لا توجد اختبارات أو تسليمات قادمة حالياً</h4>
+                <p id="countdownMeta" class="focus-next-meta">استغل الوقت في مراجعة محاضراتك وتنظيم جدولك الدراسي.</p>
+                <div id="countdownScope" class="focus-next-scope hidden"></div>
+              </div>
+              <div class="focus-next-right">
+                <div class="countdown-compact" id="countdownTimer">
+                  <div class="cd-unit"><span id="cdDays">00</span><small>يوم</small></div>
+                  <div class="cd-sep">:</div>
+                  <div class="cd-unit"><span id="cdHours">00</span><small>ساعة</small></div>
+                  <div class="cd-sep">:</div>
+                  <div class="cd-unit"><span id="cdMinutes">00</span><small>دقيقة</small></div>
+                  <div class="cd-sep">:</div>
+                  <div class="cd-unit"><span id="cdSeconds">00</span><small>ثانية</small></div>
+                </div>
+                <button id="focusNextAlarmBtn" class="btn btn-outline btn-xs hidden" onclick="openAlarmModal(this.dataset.eventId)">
+                  <i class="fa-regular fa-bell"></i> ضبط منبه
+                </button>
+              </div>
+            </div>
+
+            <!-- القسم السفلي داخل نفس القائمة: العناصر العاجلة (< 48 ساعة) + متابعة التقارير (< 72 ساعة) -->
+            <div class="focus-priority-list" id="homeFocusPriorityList"></div>
+          </div>
+
+          <!-- بطاقات الإحصائيات الهادئة -->
           <div class="stats-grid">
             <div class="stat-card" style="cursor:pointer;" onclick="navigateTo('subjects')">
-              <div class="stat-icon blue"><i class="fa-solid fa-layer-group"></i></div>
+              <div class="stat-icon blue"><i class="fa-solid fa-book-open"></i></div>
               <div class="stat-body">
                 <span class="stat-label" id="statSubjectsLabel">المواد الدراسية</span>
                 <strong class="stat-value" id="statSubjectsCount">0</strong>
               </div>
             </div>
             <div class="stat-card" style="cursor:pointer;" onclick="navigateTo('schedule')">
-              <div class="stat-icon amber"><i class="fa-solid fa-calendar-week"></i></div>
+              <div class="stat-icon amber"><i class="fa-regular fa-calendar-check"></i></div>
               <div class="stat-body">
                 <span class="stat-label">المواعيد القادمة</span>
                 <strong class="stat-value" id="statUpcomingCount">0</strong>
@@ -307,8 +361,8 @@
                 <strong class="stat-value" id="statOverallProgress">0%</strong>
               </div>
             </div>
-            <div class="stat-card gpa-highlight-card" style="cursor:pointer;" onclick="navigateTo('portal'); switchPortalTab('grades');">
-              <div class="stat-icon gold"><i class="fa-solid fa-award"></i></div>
+            <div class="stat-card" style="cursor:pointer;" onclick="navigateTo('portal'); switchPortalTab('grades');">
+              <div class="stat-icon slate"><i class="fa-solid fa-award"></i></div>
               <div class="stat-body">
                 <span class="stat-label">التقدير التراكمي (CGPA)</span>
                 <strong class="stat-value" id="statHomeGpa">0.00</strong>
@@ -316,7 +370,7 @@
             </div>
           </div>
 
-          <!-- جدول أهم المواعيد والامتحانات القادمة -->
+          <!-- جدول أهم المواعيد والامتحانات القادمة (مع زر أخذ صورة للجدول) -->
           <div class="panel-card">
             <div class="panel-header">
               <div class="panel-title">
@@ -327,7 +381,10 @@
                 </div>
               </div>
               <div class="panel-header-actions">
-                <button class="btn btn-outline btn-sm" onclick="navigateTo('schedule')">
+                <button class="btn btn-outline btn-sm" onclick="captureScheduleAsImage('home')">
+                  <i class="fa-solid fa-camera"></i> حفظ كصورة
+                </button>
+                <button class="btn btn-primary btn-sm" onclick="navigateTo('schedule')">
                   <span>الجدول الكامل</span>
                   <i class="fa-solid fa-arrow-left"></i>
                 </button>
@@ -341,7 +398,6 @@
         <!-- 2. صفحتي الدراسية (جدولي الخاص + اختيار المواد + التقديرات + التقرير التراكمي) -->
         <!-- ================================================ -->
         <section id="page-portal" class="page-section hidden">
-          <!-- بانر ملخص الطالب والـ GPA الدائري -->
           <div class="portal-hero">
             <div class="portal-hero-left">
               <span class="portal-badge"><i class="fa-solid fa-id-card-clip"></i> الملف الأكاديمي الشخصي</span>
@@ -385,8 +441,8 @@
                 <div class="panel-title">
                   <span class="panel-icon"><i class="fa-solid fa-check-to-slot"></i></span>
                   <div>
-                    <h3>اختر المواد المسجلة عليك هذا الفصل</h3>
-                    <small>بمجرد الحفظ، ستظهر لك هذه المواد ومواعيدها فقط تلقائياً في كل مرة تفتح فيها المنصة</small>
+                    <h3>المواد المسجلة عليك هذا الفصل</h3>
+                    <small id="portalPickerCounter">اختر المواد التي تدرسها حالياً لتنظيم جدولك ومكتبتك</small>
                   </div>
                 </div>
                 <div class="panel-header-actions">
@@ -403,11 +459,16 @@
             <div class="panel-card">
               <div class="panel-header">
                 <div class="panel-title">
-                  <span class="panel-icon amber-bg"><i class="fa-solid fa-calendar-check"></i></span>
+                  <span class="panel-icon"><i class="fa-regular fa-calendar-check"></i></span>
                   <div>
                     <h3>جدولي الشخصي الخاص بموادي المختارة</h3>
                     <small>يعرض المحاضرات والسكاشن والامتحانات الخاصة بموادك المسجلة فقط</small>
                   </div>
+                </div>
+                <div class="panel-header-actions">
+                  <button class="btn btn-outline btn-sm" onclick="captureScheduleAsImage('portal')">
+                    <i class="fa-solid fa-camera"></i> حفظ كصورة
+                  </button>
                 </div>
               </div>
               <div id="portalMyScheduleTable"></div>
@@ -484,7 +545,7 @@
                 <span class="panel-icon"><i class="fa-solid fa-calendar-days"></i></span>
                 <div>
                   <h3>الجدول الدراسي والامتحانات</h3>
-                  <small>تصفية فورية + ضبط منبه الهاتف + متابعة التقارير</small>
+                  <small>تصفية فورية + ضبط منبه الهاتف + حفظ الجدول كصورة</small>
                 </div>
               </div>
               <div class="filters-inline">
@@ -515,6 +576,9 @@
                   <input type="checkbox" id="filterShowPast" onchange="renderSchedulePage()">
                   <span>السابقة</span>
                 </label>
+                <button class="btn btn-outline btn-sm" onclick="captureScheduleAsImage('schedule')">
+                  <i class="fa-solid fa-camera"></i> حفظ كصورة
+                </button>
               </div>
             </div>
             <div id="scheduleEventsList"></div>
@@ -530,7 +594,7 @@
               <button class="scope-opt active" data-scope="mine" onclick="setGlobalScopeMode('mine')">موادي المسجلة</button>
               <button class="scope-opt" data-scope="all" onclick="setGlobalScopeMode('all')">جميع مواد الدفعة</button>
             </div>
-            <button class="btn btn-outline btn-sm" onclick="navigateTo('portal'); switchPortalTab('myschedule');">
+            <button class="btn btn-outline btn-sm" onclick="openOnboardingSubjectsModal(true)">
               <i class="fa-solid fa-pen-to-square"></i> تعديل موادي المسجلة
             </button>
           </div>
@@ -562,7 +626,11 @@
           </div>
 
           <div class="inner-tabs">
-            <button class="inner-tab active" data-subtab="pdfs" onclick="switchSubjectTab('pdfs')">
+            <button class="inner-tab active" data-subtab="chat" onclick="switchSubjectTab('chat')">
+              <i class="fa-solid fa-comments"></i> الدردشة
+              <span id="detailChatTabBadge" class="tab-unread-pill hidden">0</span>
+            </button>
+            <button class="inner-tab" data-subtab="pdfs" onclick="switchSubjectTab('pdfs')">
               <i class="fa-solid fa-file-pdf"></i> ملفات PDF
             </button>
             <button class="inner-tab" data-subtab="videos" onclick="switchSubjectTab('videos')">
@@ -576,7 +644,8 @@
             </button>
           </div>
 
-          <div id="subtab-pdfs" class="subtab-panel"></div>
+          <div id="subtab-chat" class="subtab-panel"></div>
+          <div id="subtab-pdfs" class="subtab-panel hidden"></div>
           <div id="subtab-videos" class="subtab-panel hidden"></div>
           <div id="subtab-resources" class="subtab-panel hidden"></div>
           <div id="subtab-events" class="subtab-panel hidden"></div>
@@ -607,7 +676,6 @@
         <!-- 6. لوحة تحكم الأدمن (Super Admin + Subject Admin) -->
         <!-- ================================================ -->
         <section id="page-admin" class="page-section hidden">
-          <!-- شريط يوضح للمسؤول الجزئي المواد المخصصة له فقط -->
           <div id="subjectAdminBanner" class="subject-admin-banner hidden"></div>
 
           <div class="inner-tabs admin-tabs">
@@ -630,12 +698,18 @@
               <i class="fa-solid fa-microchip"></i> البرامج الهندسية
             </button>
             <button class="inner-tab super-admin-only" data-admintab="users" onclick="switchAdminTab('users')">
-              <i class="fa-solid fa-users-gear"></i> المستخدمون والصلاحيات
+              <i class="fa-solid fa-users-gear"></i> المستخدمون والإشعارات
               <span id="pendingBadgeTab" class="nav-badge hidden">0</span>
+            </button>
+            <button class="inner-tab super-admin-only" data-admintab="appupdate" onclick="switchAdminTab('appupdate')">
+              <i class="fa-solid fa-cloud-arrow-down"></i> تحديث التطبيق
+            </button>
+            <button class="inner-tab super-admin-only" data-admintab="chatsettings" onclick="switchAdminTab('chatsettings')">
+              <i class="fa-solid fa-comments"></i> إعدادات الدردشة
             </button>
           </div>
 
-          <!-- إدارة المواد (Super Admin فقط) -->
+          <!-- إدارة المواد -->
           <div id="admintab-subjects" class="admintab-panel">
             <div class="admin-card">
               <h4 id="subjectFormTitle"><i class="fa-solid fa-plus-circle"></i> إضافة مادة دراسية جديدة</h4>
@@ -880,7 +954,7 @@
             </div>
           </div>
 
-          <!-- إدارة البرامج الهندسية (Super Admin فقط) -->
+          <!-- إدارة البرامج الهندسية -->
           <div id="admintab-software" class="admintab-panel hidden">
             <div class="admin-card">
               <h4 id="swFormTitle"><i class="fa-solid fa-microchip"></i> إضافة برنامج هندسي جديد</h4>
@@ -932,7 +1006,7 @@
             </div>
           </div>
 
-          <!-- إدارة المستخدمين والصلاحيات الدقيقة + بث الإشعارات (Super Admin فقط) -->
+          <!-- إدارة المستخدمين + بث وسجل الإشعارات المرسلة -->
           <div id="admintab-users" class="admintab-panel hidden">
             <div class="admin-card">
               <h4><i class="fa-solid fa-bullhorn"></i> إرسال إشعار فوري لهواتف جميع الطلاب</h4>
@@ -951,6 +1025,27 @@
               </form>
             </div>
 
+            <!-- سجل الإشعارات المرسلة المحفوظة للإدارة -->
+            <div class="admin-card">
+              <div class="admin-sub-header">
+                <h4><i class="fa-regular fa-bell"></i> سجل الإشعارات المرسلة المحفوظة</h4>
+                <span class="code-pill" id="adminNotifCountPill">0 إشعار</span>
+              </div>
+              <div class="table-responsive" style="box-shadow:none;border-radius:10px;max-height:320px;overflow-y:auto;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>العنوان</th>
+                      <th>التفاصيل</th>
+                      <th>التاريخ</th>
+                      <th>حذف</th>
+                    </tr>
+                  </thead>
+                  <tbody id="adminNotificationsTbody"></tbody>
+                </table>
+              </div>
+            </div>
+
             <div class="table-responsive">
               <table class="data-table">
                 <thead>
@@ -966,6 +1061,158 @@
               </table>
             </div>
           </div>
+
+          <!-- إدارة تحديثات تطبيق الأندرويد (Super Admin فقط) -->
+          <div id="admintab-appupdate" class="admintab-panel hidden">
+            <div class="admin-card">
+              <div class="admin-sub-header">
+                <h4><i class="fa-solid fa-mobile-screen-button"></i> حالة آخر إصدار منشور لتطبيق الأندرويد</h4>
+                <span class="code-pill" id="adminPublishedVerBadge">لم يُضبط بعد</span>
+              </div>
+              <div id="adminCurrentUpdateSummary" class="update-admin-summary"></div>
+            </div>
+
+            <div class="admin-card">
+              <h4><i class="fa-solid fa-cloud-arrow-up"></i> نشر تحديث جديد للتطبيق</h4>
+              <div class="update-help-box">
+                <i class="fa-solid fa-circle-info"></i>
+                <div>
+                  <strong>كيف يعمل التحديث الذكي؟</strong>
+                  يُقارن التطبيق تلقائياً بين رقم الإصدار البرمجي (<code>versionCode</code>) المثبّت على هاتف الطالب والرقم المسجل هنا.
+                  <strong>لن يظهر إشعار التحديث إطلاقاً</strong> لأي طالب لديه آخر نسخة، وسيظهر فقط لمن يستخدم نسخة أقدم.
+                </div>
+              </div>
+              <form id="adminAppUpdateForm" onsubmit="handleSaveAppUpdate(event)" class="grid-form">
+                <div class="form-group">
+                  <label for="updVersionCode">رقم الإصدار البرمجي (versionCode) *</label>
+                  <input type="number" id="updVersionCode" min="1" step="1" required placeholder="مثال: 2 ثم 3 ثم 4">
+                  <small class="help-text">يجب أن يطابق قيمة <code>versionCode</code> في ملف <code>app/build.gradle.kts</code>.</small>
+                </div>
+                <div class="form-group">
+                  <label for="updVersionName">اسم الإصدار الظاهر (versionName) *</label>
+                  <input type="text" id="updVersionName" required placeholder="مثال: 2.0 أو 2.1">
+                  <small class="help-text">يظهر للطالب في رسالة التحديث (مثال: الإصدار 2.1).</small>
+                </div>
+                <div class="form-group full-width">
+                  <label for="updApkUrl">رابط تحميل ملف الـ APK المباشر *</label>
+                  <input type="url" id="updApkUrl" required placeholder="https://github.com/.../releases/download/v2.1/Energy-2027.apk أو رابط Google Drive">
+                  <small class="help-text">يُفضّل رابط مباشر من GitHub Releases (أو رابط مشاركة عام من Google Drive وسيُحوَّل تلقائياً لرابط تحميل مباشر).</small>
+                </div>
+                <div class="form-group full-width">
+                  <label for="updReleaseNotes">الجديد في هذا التحديث (اختياري)</label>
+                  <textarea id="updReleaseNotes" rows="3" placeholder="مثال:&#10;- تحسين سرعة فتح الجداول&#10;- إضافة ميزة حفظ الجدول كصورة&#10;- إصلاح مشكلة الإشعارات"></textarea>
+                </div>
+                <div class="form-group full-width">
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="updForceUpdate">
+                    <span>تحديث إجباري (يمنع إغلاق نافذة التحديث قبل تحديث النسخة القديمة)</span>
+                  </label>
+                </div>
+                <div class="form-group full-width">
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="updNotifyUsers" checked>
+                    <span>إرسال إشعار فوري وحفظه في سجل الإشعارات لإبلاغ الطلاب بالتحديث</span>
+                  </label>
+                </div>
+                <div class="form-actions full-width">
+                  <button type="submit" class="btn btn-primary">
+                    <i class="fa-solid fa-rocket"></i> حفظ ونشر التحديث
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <!-- إعدادات الدردشة الفورية عبر Firebase (Super Admin فقط) -->
+          <div id="admintab-chatsettings" class="admintab-panel hidden">
+            <div class="admin-card">
+              <div class="admin-sub-header">
+                <h4><i class="fa-solid fa-bolt" style="color:var(--primary)"></i> حالة ربط الدردشة الفورية (Firebase Realtime Database)</h4>
+                <span class="code-pill" id="adminFbStatusBadge">غير مفعل بعد</span>
+              </div>
+              <div class="update-help-box">
+                <i class="fa-solid fa-circle-info"></i>
+                <div>
+                  <strong>تفعيل سريع في 3 خطوات (مجاني 100%):</strong><br>
+                  1) افتح <a href="https://console.firebase.google.com/" target="_blank" rel="noopener" style="color:var(--primary);font-weight:800;">Firebase Console</a> وأنشئ مشروعاً جديداً ثم اختر <strong>Build → Realtime Database → Create Database</strong>.<br>
+                  2) من <strong>Project Settings → Your apps → Web (&lt;/&gt;)</strong> انسخ كود <code>firebaseConfig</code> والصقه في المربع بالأسفل واضغط <strong>استخراج البيانات تلقائياً</strong>.<br>
+                  3) من تبويب <strong>Rules</strong> داخل Realtime Database ضع القواعد الآمنة الجاهزة بالأسفل واضغط <strong>Publish</strong>.
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="fbRawPaste">لصق سريع لكود <code>firebaseConfig</code> (اختياري — يملأ الحقول تلقائياً)</label>
+                <textarea id="fbRawPaste" rows="4" dir="ltr" placeholder="const firebaseConfig = { apiKey: '...', authDomain: '...', databaseURL: '...', projectId: '...', appId: '...' };"></textarea>
+                <div style="margin-top:6px;">
+                  <button type="button" class="btn btn-outline btn-xs" onclick="parsePastedFirebaseConfig()">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> استخراج البيانات تلقائياً
+                  </button>
+                </div>
+              </div>
+
+              <form id="adminFirebaseForm" onsubmit="handleSaveFirebaseConfig(event)" class="grid-form">
+                <div class="form-group">
+                  <label for="fbApiKey">API Key *</label>
+                  <input type="text" id="fbApiKey" dir="ltr" placeholder="AIzaSy...">
+                </div>
+                <div class="form-group">
+                  <label for="fbProjectId">Project ID *</label>
+                  <input type="text" id="fbProjectId" dir="ltr" placeholder="energy-2027-chat">
+                </div>
+                <div class="form-group full-width">
+                  <label for="fbDatabaseUrl">Realtime Database URL *</label>
+                  <input type="url" id="fbDatabaseUrl" dir="ltr" placeholder="https://your-project-default-rtdb.firebaseio.com">
+                </div>
+                <div class="form-group">
+                  <label for="fbAuthDomain">Auth Domain</label>
+                  <input type="text" id="fbAuthDomain" dir="ltr" placeholder="your-project.firebaseapp.com">
+                </div>
+                <div class="form-group">
+                  <label for="fbAppId">App ID</label>
+                  <input type="text" id="fbAppId" dir="ltr" placeholder="1:123456:web:abcdef">
+                </div>
+                <div class="form-group full-width">
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="fbEnabled" checked>
+                    <span>تفعيل غرف الدردشة الفورية لجميع المواد للطلاب المسجلين بها</span>
+                  </label>
+                </div>
+                <div class="form-actions full-width">
+                  <button type="submit" class="btn btn-primary">
+                    <i class="fa-solid fa-floppy-disk"></i> حفظ وتفعيل الدردشة
+                  </button>
+                  <button type="button" class="btn btn-outline" onclick="testFirebaseChatConnection()">
+                    <i class="fa-solid fa-plug-circle-check"></i> اختبار الاتصال بـ Firebase
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="admin-card">
+              <div class="admin-sub-header">
+                <h4><i class="fa-solid fa-shield-halved"></i> قواعد Realtime Database الجاهزة للنسخ (Rules)</h4>
+                <button type="button" class="btn btn-outline btn-xs" onclick="copyFirebaseRules()">
+                  <i class="fa-regular fa-copy"></i> نسخ القواعد
+                </button>
+              </div>
+              <pre id="firebaseRulesPre" class="code-snippet-box" dir="ltr">{
+  "rules": {
+    "chatRooms": {
+      "$subjectId": {
+        ".read": true,
+        ".write": true,
+        "messages": {
+          ".indexOn": ["ts"],
+          "$msgId": {
+            ".validate": "newData.hasChildren(['uid', 'name', 'ts'])"
+          }
+        }
+      }
+    }
+  }
+}</pre>
+            </div>
+          </div>
         </section>
       </main>
     </div>
@@ -979,10 +1226,10 @@
         <i class="fa-solid fa-graduation-cap"></i><span>صفحتي</span>
       </button>
       <button class="mobile-nav-item" data-page="schedule" onclick="navigateTo('schedule')">
-        <i class="fa-solid fa-table-list"></i><span>الجدول</span>
+        <i class="fa-solid fa-calendar-days"></i><span>الجدول</span>
       </button>
       <button class="mobile-nav-item" data-page="subjects" onclick="navigateTo('subjects')">
-        <i class="fa-solid fa-layer-group"></i><span>المواد</span>
+        <i class="fa-solid fa-book-open"></i><span>المواد</span>
       </button>
       <button class="mobile-nav-item" data-page="hub" onclick="navigateTo('hub')">
         <i class="fa-solid fa-microchip"></i><span>البرامج</span>
@@ -993,7 +1240,75 @@
     </nav>
   </div>
 
-  <!-- نافذة تعديل صلاحيات المستخدم (تحديد مواد الأدمن + صلاحية الكورسات) -->
+  <!-- ======================================================== -->
+  <!-- نافذة تحديد المواد الترحيبية عند أول دخول (Onboarding) -->
+  <!-- ======================================================== -->
+  <div id="onboardingSubjectsModal" class="modal-overlay hidden">
+    <div class="modal-container modal-lg" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <div>
+          <h4><i class="fa-solid fa-list-check" style="color:var(--primary)"></i> حدّد المواد المسجلة عليك هذا الفصل</h4>
+          <small class="modal-subtitle">أهلاً <span id="onboardingUserName">بك</span>، اختر موادك المسجلة ليظهر جدولك الشخصي ومكتبتك منظمة تلقائياً</small>
+        </div>
+        <button class="icon-btn" onclick="dismissOnboardingSubjects()" title="إغلاق"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-form-body">
+        <div class="onboarding-toolbar">
+          <div class="input-with-icon onboarding-search">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" id="onboardingSearchInput" placeholder="ابحث عن اسم المادة أو كودها..." oninput="filterOnboardingSubjects()">
+          </div>
+          <div class="onboarding-toolbar-btns">
+            <span class="code-pill" id="onboardingCountBadge">تم اختيار 0 مادة</span>
+            <button type="button" class="btn btn-outline btn-xs" onclick="selectAllOnboardingSubjects(true)">تحديد الكل</button>
+            <button type="button" class="btn btn-outline btn-xs" onclick="selectAllOnboardingSubjects(false)">مسح الكل</button>
+          </div>
+        </div>
+        <div id="onboardingSubjectsGrid" class="onboarding-grid"></div>
+      </div>
+      <div class="modal-footer-bar">
+        <button type="button" class="btn btn-outline" onclick="dismissOnboardingSubjects()">تخطي الآن (عرض كل المواد)</button>
+        <button type="button" class="btn btn-primary" onclick="saveOnboardingSubjects()">
+          <i class="fa-solid fa-check"></i> حفظ موادي والبدء
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- نافذة سجل الإشعارات المرسلة المحفوظة -->
+  <!-- ======================================================== -->
+  <div id="notificationsModal" class="modal-overlay hidden" onclick="closeNotificationsModal()">
+    <div class="modal-container modal-md" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <div>
+          <h4><i class="fa-regular fa-bell" style="color:var(--primary)"></i> سجل الإشعارات المرسلة</h4>
+          <small class="modal-subtitle">جميع الإشعارات والتنبيهات المرسلة محفوظة هنا للرجوع إليها في أي وقت</small>
+        </div>
+        <button class="icon-btn" onclick="closeNotificationsModal()"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="notif-modal-filters">
+        <button class="notif-filter-chip active" data-nfilter="all" onclick="setNotifFilter('all')">الكل</button>
+        <button class="notif-filter-chip" data-nfilter="announcement" onclick="setNotifFilter('announcement')">إعلانات الإدارة</button>
+        <button class="notif-filter-chip" data-nfilter="event" onclick="setNotifFilter('event')">المواعيد والامتحانات</button>
+        <button class="notif-filter-chip" data-nfilter="content" onclick="setNotifFilter('content')">الملفات والمحتوى</button>
+      </div>
+      <div class="modal-form-body notif-list-body" id="notificationsModalList"></div>
+      <div class="modal-footer-bar">
+        <span id="notificationsCountLabel" class="notif-count-footer">0 إشعار</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="testNotificationSound()">
+            <i class="fa-solid fa-music"></i> تجربة النغمة
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="markAllNotificationsRead()">
+            <i class="fa-solid fa-check-double"></i> تحديد الكل كمقروء
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة تعديل صلاحيات المستخدم -->
   <div id="permissionsModal" class="modal-overlay hidden" onclick="closePermissionsModal()">
     <div class="modal-container modal-md" onclick="event.stopPropagation()">
       <div class="modal-header">
@@ -1040,7 +1355,7 @@
           <div class="form-group perm-courses-box">
             <label class="checkbox-inline" style="width:100%;justify-content:space-between;">
               <span>
-                <i class="fa-solid fa-lock-open" style="color:var(--accent)"></i>
+                <i class="fa-solid fa-lock-open" style="color:var(--primary)"></i>
                 <strong>السماح بظهور قسم الكورسات (ملفات وفيديوهات ومواعيد الكورسات)</strong>
               </span>
               <input type="checkbox" id="permCanViewCourses" class="switch-checkbox">
@@ -1061,7 +1376,7 @@
   <div id="alarmModal" class="modal-overlay hidden" onclick="closeAlarmModal()">
     <div class="modal-container modal-sm" onclick="event.stopPropagation()">
       <div class="modal-header">
-        <h4><i class="fa-solid fa-bell" style="color:var(--accent)"></i> ضبط منبه وتذكير للموعد</h4>
+        <h4><i class="fa-regular fa-bell" style="color:var(--primary)"></i> ضبط منبه وتذكير للموعد</h4>
         <button class="icon-btn" onclick="closeAlarmModal()"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-form-body">
@@ -1072,7 +1387,7 @@
         </div>
         <div class="alarm-actions-stack">
           <button type="button" class="btn btn-primary btn-block" onclick="triggerPhoneAlarm()">
-            <i class="fa-solid fa-clock"></i> إضافة منبه في ساعة الهاتف (Alarm)
+            <i class="fa-regular fa-clock"></i> إضافة منبه في ساعة الهاتف (Alarm)
           </button>
           <button type="button" class="btn btn-success btn-block" onclick="triggerAppNotificationReminder()">
             <i class="fa-solid fa-mobile-screen-button"></i> تذكير من التطبيق (يفتح التطبيق تلقائياً)
@@ -1089,7 +1404,7 @@
   <div id="passwordModal" class="modal-overlay hidden" onclick="closeChangePasswordModal()">
     <div class="modal-container modal-sm" onclick="event.stopPropagation()">
       <div class="modal-header">
-        <h4><i class="fa-solid fa-key" style="color:var(--accent)"></i> تغيير كلمة المرور</h4>
+        <h4><i class="fa-solid fa-key" style="color:var(--primary)"></i> تغيير كلمة المرور</h4>
         <button class="icon-btn" onclick="closeChangePasswordModal()"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-form-body">
@@ -1141,6 +1456,52 @@
     </div>
   </div>
 
+
+  <!-- ======================================================== -->
+  <!-- نافذة تحديث التطبيق (تظهر فقط إذا كانت نسخة المستخدم قديمة) -->
+  <!-- ======================================================== -->
+  <div id="appUpdateModal" class="modal-overlay hidden">
+    <div class="modal-container modal-sm" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h4><i class="fa-solid fa-cloud-arrow-down" style="color:var(--primary)"></i> يتوفر تحديث جديد للتطبيق</h4>
+        <button class="icon-btn" id="closeAppUpdateXBtn" onclick="dismissAppUpdateModal()" title="إغلاق">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="modal-form-body">
+        <div class="update-version-compare">
+          <div class="uv-box">
+            <span>نسختك الحالية</span>
+            <strong id="updModalCurrentVer">v1.0</strong>
+          </div>
+          <i class="fa-solid fa-arrow-left uv-arrow"></i>
+          <div class="uv-box is-new">
+            <span>الإصدار الجديد</span>
+            <strong id="updModalLatestVer">v2.0</strong>
+          </div>
+        </div>
+        <div id="appUpdateNotesBox" class="update-notes-box hidden"></div>
+        <div id="appUpdateForceNote" class="update-force-note hidden">
+          <i class="fa-solid fa-circle-exclamation"></i>
+          <span>هذا التحديث ضروري لاستمرار عمل التطبيق بشكل سليم.</span>
+        </div>
+        <div class="alarm-actions-stack">
+          <button type="button" id="startAppUpdateBtn" class="btn btn-primary btn-block" onclick="triggerAppUpdateInstall()">
+            <i class="fa-solid fa-download"></i> تحديث التطبيق الآن
+          </button>
+          <button type="button" id="dismissAppUpdateBtn" class="btn btn-outline btn-block" onclick="dismissAppUpdateModal()">
+            تحديث لاحقاً
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- مكتبات Firebase Realtime Database للدردشة الفورية -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <!-- مكتبة html2canvas لأخذ صورة عالية الدقة لجدول المواعيد -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
