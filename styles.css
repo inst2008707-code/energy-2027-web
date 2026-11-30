@@ -1502,3 +1502,163 @@ button, input, select, textarea { font-family: inherit; }
   .chat-online-pill .online-lbl { display: none; }
   .chat-messages-area { padding: 12px 10px 16px; }
 }
+
+
+/* ============================================================================
+ * وسائط دردشة المواد: الصور + الرسائل الصوتية + عارض الصور (v6.1)
+ * ============================================================================ */
+.chat-attach-btn, .chat-mic-btn {
+  width: 38px; height: 38px; border-radius: 11px; border: 1px solid var(--border-color);
+  background: var(--bg-subtle); color: var(--text-secondary);
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 0.96rem; flex-shrink: 0; transition: 0.15s;
+}
+.chat-attach-btn:hover, .chat-mic-btn:hover {
+  background: var(--primary-soft); color: var(--primary); border-color: var(--primary);
+}
+.chat-mic-btn {
+  width: 42px; height: 42px; border-radius: 13px;
+  background: var(--whatsapp-soft); color: var(--whatsapp);
+  border-color: rgba(31, 138, 91, 0.28);
+}
+.chat-mic-btn:hover { background: var(--whatsapp); color: #fff; border-color: var(--whatsapp); }
+
+/* Image Preview Strip above Composer */
+.chat-img-preview-strip {
+  padding: 10px 16px; background: var(--bg-subtle); border-top: 1px solid var(--border-color);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.chat-img-preview-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+.chat-img-preview-thumb {
+  width: 54px; height: 54px; border-radius: 10px; object-fit: cover;
+  border: 1px solid var(--border-strong); flex-shrink: 0; background: var(--bg-card);
+}
+.chat-img-preview-info { min-width: 0; }
+.chat-img-preview-info strong {
+  display: block; font-size: 0.82rem; font-weight: 800; color: var(--text-main);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chat-img-preview-info small { font-size: 0.73rem; color: var(--text-muted); font-weight: 600; }
+
+/* Live Voice Recording Bar */
+.chat-recording-bar {
+  padding: 10px 14px; background: var(--bg-card); border-top: 1px solid var(--border-color);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.chat-rec-status {
+  display: flex; align-items: center; gap: 9px; flex-shrink: 0;
+}
+.chat-rec-dot {
+  width: 11px; height: 11px; border-radius: 50%; background: var(--danger);
+  animation: recPulse 1.1s infinite ease-in-out;
+}
+.chat-rec-dot.paused { animation: none; opacity: 0.45; }
+@keyframes recPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.3); opacity: 0.45; }
+}
+.chat-rec-timer {
+  font-size: 0.92rem; font-weight: 800; color: var(--text-main);
+  font-variant-numeric: tabular-nums; min-width: 46px; direction: ltr; text-align: center;
+}
+.chat-rec-wave {
+  flex: 1; height: 34px; display: flex; align-items: center; justify-content: center; gap: 3px;
+  background: var(--bg-subtle); border: 1px solid var(--border-color);
+  border-radius: 10px; padding: 0 10px; overflow: hidden;
+}
+.chat-rec-wave span {
+  width: 3px; height: 6px; border-radius: 99px; background: var(--primary);
+  transition: height 0.08s ease;
+}
+.chat-rec-actions { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+.chat-rec-cancel-btn {
+  width: 38px; height: 38px; border-radius: 11px; border: 1px solid rgba(184, 59, 59, 0.25);
+  background: var(--danger-soft); color: var(--danger); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; transition: 0.15s;
+}
+.chat-rec-cancel-btn:hover { background: var(--danger); color: #fff; }
+.chat-rec-pause-btn {
+  width: 38px; height: 38px; border-radius: 11px; border: 1px solid var(--border-strong);
+  background: var(--bg-subtle); color: var(--text-main); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; transition: 0.15s;
+}
+.chat-rec-pause-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+/* Image inside Chat Bubble */
+.chat-media-image-wrap {
+  position: relative; margin: 4px 0 6px; border-radius: 11px; overflow: hidden;
+  border: 1px solid var(--border-color); background: var(--bg-subtle);
+  cursor: pointer; max-width: 290px; min-width: 170px; min-height: 120px;
+  display: flex; align-items: center; justify-content: center;
+}
+.chat-media-image {
+  display: block; width: 100%; max-height: 310px; object-fit: cover;
+  transition: transform 0.2s ease;
+}
+.chat-media-image-wrap:hover .chat-media-image { transform: scale(1.015); }
+.chat-media-loading {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 26px 20px; color: var(--text-muted); font-size: 0.76rem; font-weight: 700;
+}
+
+/* Custom Audio Voice Note Player inside Chat Bubble */
+.chat-voice-player {
+  display: flex; align-items: center; gap: 10px;
+  min-width: 245px; max-width: 310px; padding: 6px 4px 4px;
+}
+.voice-play-btn {
+  width: 38px; height: 38px; border-radius: 50%; border: none; flex-shrink: 0;
+  background: var(--primary); color: #fff; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 0.88rem;
+  transition: transform 0.12s, background-color 0.15s;
+}
+.voice-play-btn:hover { background: var(--primary-hover); transform: scale(1.04); }
+[data-theme="dark"] .voice-play-btn { color: #0f172a; }
+.voice-player-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.voice-wave-track {
+  position: relative; height: 24px; display: flex; align-items: center; gap: 2.5px;
+  cursor: pointer; user-select: none; direction: ltr;
+}
+.voice-wave-bar {
+  flex: 1; border-radius: 99px; background: var(--border-strong);
+  transition: background-color 0.12s;
+}
+.voice-wave-bar.played { background: var(--primary); }
+.voice-player-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 0.7rem; color: var(--text-muted); font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.voice-speed-btn {
+  border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--text-secondary);
+  border-radius: 99px; padding: 1px 7px; font-size: 0.67rem; font-weight: 800;
+  cursor: pointer; transition: 0.12s;
+}
+.voice-speed-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+/* Image Lightbox Modal */
+.lightbox-container {
+  background: var(--bg-card); border: 1px solid var(--border-strong); border-radius: 16px;
+  width: 100%; max-width: 860px; max-height: 92vh;
+  display: flex; flex-direction: column; overflow: hidden; box-shadow: var(--shadow-lg);
+}
+.lightbox-header {
+  padding: 12px 16px; border-bottom: 1px solid var(--border-color);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.lightbox-meta { min-width: 0; }
+.lightbox-meta strong { display: block; font-size: 0.92rem; font-weight: 800; }
+.lightbox-meta small { display: block; font-size: 0.76rem; color: var(--text-muted); }
+.lightbox-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.lightbox-body {
+  background: #0b1120; display: flex; align-items: center; justify-content: center;
+  padding: 12px; overflow: auto; max-height: 78vh;
+}
+.lightbox-body img {
+  max-width: 100%; max-height: 74vh; border-radius: 8px; object-fit: contain; display: block;
+}
+
+@media (max-width: 960px) {
+  .chat-voice-player { min-width: 215px; }
+  .chat-media-image-wrap { max-width: 245px; }
+}

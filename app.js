@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbweDiY7uinVooKWMujU-5MoOqJy8ZK06cxNHZ28LGw0mZd-AQDmVKY084gPZBWPSliU/exec';
-const CACHE_STORAGE_KEY = 'epse_app_cache_v6';
+const CACHE_STORAGE_KEY = 'epse_app_cache_v6_1';
 const SOUND_PREF_KEY = 'epse_sound_enabled_v6';
 const CHAT_SEEN_KEY = 'epse_chat_seen_v6';
 const MANUAL_FIREBASE_CONFIG = null; // اختياري: يمكنك ضبط إعدادات Firebase مباشرة من لوحة الأدمن
@@ -3213,7 +3213,27 @@ const CHAT_STATE = {
   unreadWhileScrolledUp: 0,
   typingTimer: null,
   bgListeners: {},
-  bgUnreadCounts: {}
+  bgUnreadCounts: {},
+  pendingImage: null,
+  mediaCache: {},
+  mediaPendingFetch: {},
+  isRecording: false,
+  isRecPaused: false,
+  mediaRecorder: null,
+  recStream: null,
+  recChunks: [],
+  recStartedAt: 0,
+  recElapsedMs: 0,
+  recInterval: null,
+  recAnalyser: null,
+  recAudioCtx: null,
+  recAnimFrame: null,
+  recCancelFlag: false,
+  activeAudio: null,
+  activeAudioMsgId: null,
+  audioSpeed: 1,
+  lightboxDataUrl: '',
+  lightboxFileName: ''
 };
 
 function getEffectiveFirebaseConfig() {
@@ -3362,7 +3382,7 @@ function syncBackgroundChatListeners() {
       CHAT_STATE.bgUnreadCounts[sid] = (CHAT_STATE.bgUnreadCounts[sid] || 0) + 1;
       updateChatUnreadBadgesUI(sid);
       SoundEngine.playIncomingMessage();
-      showToast(`رسالة جديدة في ${getSubjectName(sid)} من ${msg.name}`, 'info');
+      const previewKind = msg.mediaType === 'audio' ? 'رسالة صوتية' : (msg.mediaType === 'image' ? 'صورة جديدة' : 'رسالة جديدة'); showToast(`${previewKind} في ${getSubjectName(sid)} من ${msg.name}`, 'info');
     };
     ref.on('child_added', cb);
     CHAT_STATE.bgListeners[sid] = { ref, cb };
@@ -3559,8 +3579,48 @@ function renderSubjectChatTab(subjectId) {
         ${CHAT_EMOJIS.map(em => `<button type="button" class="chat-emoji-btn" onclick="insertChatEmoji('${em}')">${em}</button>`).join('')}
       </div>
 
+      <!-- معاينة الصورة قبل الإرسال -->
+      <div class="chat-img-preview-strip hidden" id="chatImgPreviewStrip">
+        <div class="chat-img-preview-left">
+          <img id="chatImgPreviewThumb" class="chat-img-preview-thumb" src="" alt="معاينة">
+          <div class="chat-img-preview-info">
+            <strong id="chatImgPreviewName">صورة جاهزة للإرسال</strong>
+            <small id="chatImgPreviewMeta">أضف تعليقاً اختيارياً ثم اضغط إرسال</small>
+          </div>
+        </div>
+        <button type="button" class="chat-icon-btn" style="width:32px;height:32px;" onclick="clearPendingChatImage()" title="إلغاء الصورة">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- شريط التسجيل الصوتي المباشر (يظهر أثناء التسجيل) -->
+      <div class="chat-recording-bar hidden" id="chatRecordingBar">
+        <div class="chat-rec-status">
+          <span class="chat-rec-dot" id="chatRecDot"></span>
+          <span class="chat-rec-timer" id="chatRecTimer">00:00</span>
+        </div>
+        <div class="chat-rec-wave" id="chatRecWave">
+          ${Array.from({ length: 24 }, () => '<span></span>').join('')}
+        </div>
+        <div class="chat-rec-actions">
+          <button type="button" class="chat-rec-cancel-btn" onclick="cancelVoiceRecording()" title="إلغاء التسجيل">
+            <i class="fa-regular fa-trash-can"></i>
+          </button>
+          <button type="button" class="chat-rec-pause-btn" id="chatRecPauseBtn" onclick="togglePauseVoiceRecording()" title="إيقاف مؤقت / استئناف">
+            <i class="fa-solid fa-pause"></i>
+          </button>
+          <button type="button" class="chat-send-btn" onclick="finishAndSendVoiceRecording()" title="إرسال الرسالة الصوتية">
+            <i class="fa-solid fa-paper-plane"></i>
+          </button>
+        </div>
+      </div>
+
       <!-- صندوق كتابة وإرسال الرسالة -->
-      <div class="chat-composer">
+      <div class="chat-composer" id="chatComposerBar">
+        <input type="file" id="chatImageInput" accept="image/*" class="hidden" onchange="handleChatImageSelected(event)">
+        <button type="button" class="chat-attach-btn" onclick="triggerChatImagePicker()" title="إرسال صورة">
+          <i class="fa-regular fa-image"></i>
+        </button>
         <div class="chat-input-box">
           <button type="button" class="chat-emoji-trigger" id="chatEmojiToggleBtn" onclick="toggleChatEmojiPanel()" title="رموز تعبيرية">
             <i class="fa-regular fa-face-smile"></i>
@@ -3568,9 +3628,13 @@ function renderSubjectChatTab(subjectId) {
           <textarea id="chatInputTextarea" class="chat-textarea" rows="1"
             placeholder="اكتب رسالة لزملائك في ${escapeHtml(sub.Name)}..."
             oninput="onChatInputChange(this)"
-            onkeydown="onChatInputKeydown(event)"></textarea>
+            onkeydown="onChatInputKeydown(event)"
+            onpaste="onChatInputPaste(event)"></textarea>
         </div>
-        <button type="button" class="chat-send-btn" id="chatSendBtn" onclick="sendChatMessage()" title="إرسال">
+        <button type="button" class="chat-mic-btn" id="chatMicBtn" onclick="startVoiceRecording()" title="تسجيل رسالة صوتية">
+          <i class="fa-solid fa-microphone"></i>
+        </button>
+        <button type="button" class="chat-send-btn hidden" id="chatSendBtn" onclick="sendChatMessage()" title="إرسال">
           <i class="fa-solid fa-paper-plane"></i>
         </button>
       </div>
@@ -3651,6 +3715,9 @@ function detachActiveChatRoom() {
   CHAT_STATE.activeReactionMsgId = null;
   CHAT_STATE.initialRoomLoaded = false;
   CHAT_STATE.unreadWhileScrolledUp = 0;
+  stopAndCleanupVoiceRecorder(true);
+  stopActiveVoicePlayback();
+  CHAT_STATE.pendingImage = null;
 }
 
 function connectToSubjectChatRoom(subjectId) {
@@ -3914,15 +3981,15 @@ function renderChatMessagesList(autoScroll = false) {
       <div class="chat-msg-actions" onclick="event.stopPropagation()">
         <button type="button" class="chat-act-btn" onclick="openReactionTrayFor('${m.id}')" title="تفاعل"><i class="fa-regular fa-face-smile"></i></button>
         <button type="button" class="chat-act-btn" onclick="startReplyToMessage('${m.id}')" title="رد"><i class="fa-solid fa-reply"></i></button>
-        <button type="button" class="chat-act-btn" onclick="copyChatMessageText('${m.id}')" title="نسخ"><i class="fa-regular fa-copy"></i></button>
-        ${isMine ? `<button type="button" class="chat-act-btn" onclick="startEditChatMessage('${m.id}')" title="تعديل"><i class="fa-solid fa-pen"></i></button>` : ''}
+        ${m.text ? `<button type="button" class="chat-act-btn" onclick="copyChatMessageText('${m.id}')" title="نسخ"><i class="fa-regular fa-copy"></i></button>` : ''}
+        ${(isMine && m.mediaType !== 'audio') ? `<button type="button" class="chat-act-btn" onclick="startEditChatMessage('${m.id}')" title="تعديل"><i class="fa-solid fa-pen"></i></button>` : ''}
         ${isAdminHere ? `<button type="button" class="chat-act-btn" onclick="pinSubjectChatMessage('${m.id}')" title="تثبيت أعلى الدردشة"><i class="fa-solid fa-thumbtack"></i></button>` : ''}
         ${(isMine || isAdminHere) ? `<button type="button" class="chat-act-btn danger" onclick="deleteChatMessage('${m.id}')" title="حذف"><i class="fa-regular fa-trash-can"></i></button>` : ''}
       </div>` : '';
 
     const bodyContent = m.deleted
       ? `<div class="chat-msg-text"><i class="fa-solid fa-ban" style="font-size:0.75rem;margin-left:5px;"></i>تم حذف هذه الرسالة</div>`
-      : `<div class="chat-msg-text">${linkifyAndHighlightChatText(m.text, CHAT_STATE.searchQuery)}</div>`;
+      : renderChatMessageBodyHtml(m);
 
     htmlParts.push(`
       <div class="chat-msg-row ${isMine ? 'is-mine' : 'is-other'} ${isGrouped ? 'grouped' : ''} ${showReactTray ? 'actions-open' : ''}"
@@ -3952,6 +4019,7 @@ function renderChatMessagesList(autoScroll = false) {
   });
 
   area.innerHTML = htmlParts.join('');
+  hydrateVisibleChatMedia(visibleMsgs);
   if (autoScroll) {
     scrollChatToBottom(false);
   }
@@ -4029,6 +4097,7 @@ function jumpToChatMessage(msgId) {
 function onChatInputChange(ta) {
   ta.style.height = 'auto';
   ta.style.height = Math.min(ta.scrollHeight, 110) + 'px';
+  updateChatComposerActionBtn();
 
   if (CHAT_STATE.myTypingRef && APP_STATE.user) {
     if (ta.value.trim().length > 0) {
@@ -4054,7 +4123,8 @@ async function sendChatMessage() {
   const ta = document.getElementById('chatInputTextarea');
   if (!ta || !CHAT_STATE.db || !CHAT_STATE.activeSubjectId || !APP_STATE.user) return;
   const text = ta.value.trim();
-  if (!text) return;
+  const pendingImg = CHAT_STATE.pendingImage;
+  if (!text && !pendingImg) return;
 
   const subjectId = CHAT_STATE.activeSubjectId;
   if (!canAccessSubjectChat(subjectId)) {
@@ -4070,6 +4140,7 @@ async function sendChatMessage() {
     cancelChatContext();
     ta.value = '';
     ta.style.height = 'auto';
+    updateChatComposerActionBtn();
     try {
       await CHAT_STATE.db.ref(`chatRooms/${subjectId}/messages/${editId}`).update({
         text: text,
@@ -4084,34 +4155,63 @@ async function sendChatMessage() {
 
   const u = APP_STATE.user;
   const roleStr = isUserSuperAdmin() ? 'super' : (canManageSubject(subjectId) ? 'admin' : 'student');
-  const payload = {
-    uid: u.id,
-    name: u.name,
-    role: roleStr,
-    text: text,
-    ts: Date.now(),
-    edited: false,
-    deleted: false
-  };
-  if (CHAT_STATE.replyTo) {
-    payload.replyTo = CHAT_STATE.replyTo;
-  }
+  const replyCopy = CHAT_STATE.replyTo ? Object.assign({}, CHAT_STATE.replyTo) : null;
 
   cancelChatContext();
+  clearPendingChatImage();
   ta.value = '';
   ta.style.height = 'auto';
+  updateChatComposerActionBtn();
   if (CHAT_STATE.emojiOpen) toggleChatEmojiPanel(false);
 
+  const sendBtn = document.getElementById('chatSendBtn');
+  if (sendBtn) sendBtn.disabled = true;
+
   try {
+    const payload = {
+      uid: u.id,
+      name: u.name,
+      role: roleStr,
+      text: text,
+      ts: Date.now(),
+      edited: false,
+      deleted: false
+    };
+    if (replyCopy) payload.replyTo = replyCopy;
+
+    if (pendingImg) {
+      const mediaId = 'img_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+      await CHAT_STATE.db.ref(`chatRooms/${subjectId}/media/${mediaId}`).set({
+        type: 'image',
+        mime: pendingImg.mime || 'image/jpeg',
+        data: pendingImg.dataUrl,
+        w: pendingImg.width || 0,
+        h: pendingImg.height || 0,
+        ts: Date.now()
+      });
+      CHAT_STATE.mediaCache[mediaId] = { type: 'image', data: pendingImg.dataUrl, mime: pendingImg.mime || 'image/jpeg' };
+      payload.mediaType = 'image';
+      payload.mediaId = mediaId;
+    }
+
     await CHAT_STATE.db.ref(`chatRooms/${subjectId}/messages`).push(payload);
     SoundEngine.playOutgoingMessage();
     scrollChatToBottom(true);
   } catch (err) {
     showToast('فشل إرسال الرسالة: ' + err.message, 'error');
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
   }
 }
 
 /* الرد والتعديل والحذف والتثبيت والتفاعلات */
+function getChatMessagePreviewText(m) {
+  if (!m) return '';
+  if (m.mediaType === 'image') return m.text ? ('📷 صورة: ' + m.text) : '📷 صورة';
+  if (m.mediaType === 'audio') return `🎤 رسالة صوتية (${formatSecondsMMSS(m.mediaDuration || 0)})`;
+  return m.text || '';
+}
+
 function startReplyToMessage(msgId) {
   const m = CHAT_STATE.messagesMap[msgId];
   if (!m || m.deleted) return;
@@ -4119,7 +4219,7 @@ function startReplyToMessage(msgId) {
   CHAT_STATE.replyTo = {
     id: m.id,
     name: m.name || 'طالب',
-    text: (m.text || '').slice(0, 120)
+    text: getChatMessagePreviewText(m).slice(0, 120)
   };
   showChatContextStrip(`الرد على ${m.name}`, CHAT_STATE.replyTo.text);
   const ta = document.getElementById('chatInputTextarea');
@@ -4151,6 +4251,7 @@ function cancelChatContext() {
   CHAT_STATE.editingMsgId = null;
   const strip = document.getElementById('chatContextStrip');
   if (strip) strip.classList.add('hidden');
+  updateChatComposerActionBtn();
 }
 
 function openReactionTrayFor(msgId) {
@@ -4191,9 +4292,16 @@ async function deleteChatMessage(msgId) {
   if (m.uid !== APP_STATE.user.id && !canManageSubject(CHAT_STATE.activeSubjectId)) return;
   if (!confirm('هل تريد حذف هذه الرسالة؟')) return;
   try {
+    if (m.mediaId) {
+      CHAT_STATE.db.ref(`chatRooms/${CHAT_STATE.activeSubjectId}/media/${m.mediaId}`).remove().catch(() => {});
+      delete CHAT_STATE.mediaCache[m.mediaId];
+    }
+    if (CHAT_STATE.activeAudioMsgId === msgId) stopActiveVoicePlayback();
     await CHAT_STATE.db.ref(`chatRooms/${CHAT_STATE.activeSubjectId}/messages/${msgId}`).update({
       deleted: true,
       text: '',
+      mediaType: null,
+      mediaId: null,
       reactions: null
     });
     if (CHAT_STATE.pinnedMessage && CHAT_STATE.pinnedMessage.id === msgId) {
@@ -4213,7 +4321,7 @@ async function pinSubjectChatMessage(msgId) {
     await CHAT_STATE.db.ref(`chatRooms/${CHAT_STATE.activeSubjectId}/pinned`).set({
       id: m.id,
       senderName: m.name || '',
-      text: (m.text || '').slice(0, 140),
+      text: getChatMessagePreviewText(m).slice(0, 140),
       pinnedBy: APP_STATE.user.name,
       ts: Date.now()
     });
@@ -4401,4 +4509,655 @@ function copyFirebaseRules() {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(txt).then(() => showToast('تم نسخ قواعد Firebase بنجاح!', 'success')).catch(() => {});
   }
+}
+
+
+/* ============================================================================
+ * وسائط الدردشة: إرسال وضغط الصور + تسجيل وإرسال الرسائل الصوتية + المشغّل المخصص (v6.1)
+ * ============================================================================ */
+function formatSecondsMMSS(totalSec) {
+  const s = Math.max(0, Math.round(Number(totalSec) || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function updateChatComposerActionBtn() {
+  const ta = document.getElementById('chatInputTextarea');
+  const micBtn = document.getElementById('chatMicBtn');
+  const sendBtn = document.getElementById('chatSendBtn');
+  if (!micBtn || !sendBtn) return;
+  const hasContent = (ta && ta.value.trim().length > 0) || !!CHAT_STATE.pendingImage || !!CHAT_STATE.editingMsgId;
+  micBtn.classList.toggle('hidden', hasContent);
+  sendBtn.classList.toggle('hidden', !hasContent);
+}
+
+function getDeterministicWaveHeights(seedStr, count = 26) {
+  let h = 2166136261;
+  const s = String(seedStr || 'voice');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const bars = [];
+  for (let i = 0; i < count; i++) {
+    h = Math.imul(h ^ (i + 17), 16777619);
+    const pct = 28 + (Math.abs(h) % 72);
+    bars.push(pct);
+  }
+  return bars;
+}
+
+function renderChatMessageBodyHtml(m) {
+  const parts = [];
+
+  if (m.mediaType === 'image' && m.mediaId) {
+    const cached = CHAT_STATE.mediaCache[m.mediaId];
+    if (cached && cached.data) {
+      parts.push(`
+        <div class="chat-media-image-wrap" onclick="event.stopPropagation(); openChatImageLightbox('${escapeJsArg(m.mediaId)}', '${escapeJsArg(m.name || '')}', '${escapeJsArg(m.text || '')}')">
+          <img class="chat-media-image" src="${cached.data}" alt="صورة" loading="lazy">
+        </div>`);
+    } else {
+      parts.push(`
+        <div class="chat-media-image-wrap" id="chatmedia-${m.id}" onclick="event.stopPropagation(); openChatImageLightbox('${escapeJsArg(m.mediaId)}', '${escapeJsArg(m.name || '')}', '${escapeJsArg(m.text || '')}')">
+          <div class="chat-media-loading">
+            <div class="spinner-ring" style="width:22px;height:22px;margin:0;"></div>
+            <span>جاري تحميل الصورة...</span>
+          </div>
+        </div>`);
+    }
+  } else if (m.mediaType === 'audio' && m.mediaId) {
+    const isPlaying = CHAT_STATE.activeAudioMsgId === m.id && CHAT_STATE.activeAudio && !CHAT_STATE.activeAudio.paused;
+    const durSec = Number(m.mediaDuration || 0);
+    const heights = getDeterministicWaveHeights(m.id, 26);
+    const barsHtml = heights.map((h, idx) =>
+      `<span class="voice-wave-bar" data-idx="${idx}" style="height:${h}%"></span>`
+    ).join('');
+    parts.push(`
+      <div class="chat-voice-player" id="voiceplayer-${m.id}" onclick="event.stopPropagation()">
+        <button type="button" class="voice-play-btn" id="voicebtn-${m.id}" onclick="toggleVoiceMessagePlayback('${m.id}', '${escapeJsArg(m.mediaId)}')" title="تشغيل / إيقاف">
+          <i class="fa-solid ${isPlaying ? 'fa-pause' : 'fa-play'}"></i>
+        </button>
+        <div class="voice-player-mid">
+          <div class="voice-wave-track" id="voicewave-${m.id}" onclick="seekVoiceMessage(event, '${m.id}')">
+            ${barsHtml}
+          </div>
+          <div class="voice-player-foot">
+            <span id="voicetime-${m.id}">${formatSecondsMMSS(durSec)}</span>
+            <button type="button" class="voice-speed-btn" id="voicespeed-${m.id}" onclick="cycleVoicePlaybackSpeed()" title="تغيير سرعة التشغيل">${CHAT_STATE.audioSpeed}x</button>
+          </div>
+        </div>
+      </div>`);
+  }
+
+  if (m.text) {
+    parts.push(`<div class="chat-msg-text">${linkifyAndHighlightChatText(m.text, CHAT_STATE.searchQuery)}</div>`);
+  }
+
+  return parts.join('') || '<div class="chat-msg-text"></div>';
+}
+
+function hydrateVisibleChatMedia(msgs) {
+  if (!CHAT_STATE.db || !CHAT_STATE.activeSubjectId) return;
+  const subjectId = CHAT_STATE.activeSubjectId;
+  msgs.forEach(m => {
+    if (m.deleted || m.mediaType !== 'image' || !m.mediaId) return;
+    if (CHAT_STATE.mediaCache[m.mediaId] || CHAT_STATE.mediaPendingFetch[m.mediaId]) return;
+
+    CHAT_STATE.mediaPendingFetch[m.mediaId] = true;
+    CHAT_STATE.db.ref(`chatRooms/${subjectId}/media/${m.mediaId}`).once('value').then(snap => {
+      delete CHAT_STATE.mediaPendingFetch[m.mediaId];
+      const val = snap.val();
+      if (!val || !val.data) return;
+      CHAT_STATE.mediaCache[m.mediaId] = val;
+      const box = document.getElementById('chatmedia-' + m.id);
+      if (box) {
+        box.innerHTML = `<img class="chat-media-image" src="${val.data}" alt="صورة" loading="lazy">`;
+      }
+    }).catch(() => {
+      delete CHAT_STATE.mediaPendingFetch[m.mediaId];
+    });
+  });
+}
+
+/* --- اختيار وضغط وإرسال الصور --- */
+function triggerChatImagePicker() {
+  const inp = document.getElementById('chatImageInput');
+  if (inp) {
+    inp.value = '';
+    inp.click();
+  }
+}
+
+function handleChatImageSelected(e) {
+  const file = e && e.target && e.target.files ? e.target.files[0] : null;
+  if (!file) return;
+  processChatImageFile(file);
+}
+
+function onChatInputPaste(e) {
+  const items = e && e.clipboardData ? e.clipboardData.items : null;
+  if (!items) return;
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].type && items[i].type.startsWith('image/')) {
+      const file = items[i].getAsFile();
+      if (file) {
+        e.preventDefault();
+        processChatImageFile(file);
+        return;
+      }
+    }
+  }
+}
+
+async function processChatImageFile(file) {
+  if (!file.type || !file.type.startsWith('image/')) {
+    return showToast('يرجى اختيار ملف صورة صالح (JPG / PNG / WebP).', 'error');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    return showToast('حجم الصورة كبير جداً (الحد الأقصى 15 ميجابايت).', 'error');
+  }
+
+  try {
+    const compressed = await compressImageForChat(file, 1100, 0.74);
+    CHAT_STATE.pendingImage = {
+      dataUrl: compressed.dataUrl,
+      mime: 'image/jpeg',
+      width: compressed.width,
+      height: compressed.height,
+      name: file.name || 'صورة'
+    };
+
+    const strip = document.getElementById('chatImgPreviewStrip');
+    const thumb = document.getElementById('chatImgPreviewThumb');
+    const nameEl = document.getElementById('chatImgPreviewName');
+    const metaEl = document.getElementById('chatImgPreviewMeta');
+    if (thumb) thumb.src = compressed.dataUrl;
+    if (nameEl) nameEl.textContent = file.name || 'صورة جاهزة للإرسال';
+    if (metaEl) metaEl.textContent = `الحجم بعد التحسين: ${compressed.sizeKB} KB — أضف تعليقاً أو اضغط إرسال`;
+    if (strip) strip.classList.remove('hidden');
+
+    updateChatComposerActionBtn();
+    const ta = document.getElementById('chatInputTextarea');
+    if (ta) ta.focus();
+  } catch (err) {
+    showToast('تعذر معالجة الصورة: ' + err.message, 'error');
+  }
+}
+
+function clearPendingChatImage() {
+  CHAT_STATE.pendingImage = null;
+  const strip = document.getElementById('chatImgPreviewStrip');
+  const thumb = document.getElementById('chatImgPreviewThumb');
+  if (strip) strip.classList.add('hidden');
+  if (thumb) thumb.src = '';
+  updateChatComposerActionBtn();
+}
+
+function compressImageForChat(file, maxDim = 1100, quality = 0.74) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('فشل قراءة الصورة'));
+    reader.onload = ev => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('صيغة صورة غير مدعومة'));
+      img.onload = () => {
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+
+        let dataUrl = canvas.toDataURL('image/jpeg', quality);
+        if (dataUrl.length > 750000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.56);
+        }
+        const sizeKB = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
+        resolve({ dataUrl, width: w, height: h, sizeKB });
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/* --- عارض الصور بملء الشاشة (Lightbox) --- */
+async function openChatImageLightbox(mediaId, senderName, caption) {
+  let cached = CHAT_STATE.mediaCache[mediaId];
+  if ((!cached || !cached.data) && CHAT_STATE.db && CHAT_STATE.activeSubjectId) {
+    showLoader('جاري تحميل الصورة...');
+    try {
+      const snap = await CHAT_STATE.db.ref(`chatRooms/${CHAT_STATE.activeSubjectId}/media/${mediaId}`).once('value');
+      cached = snap.val();
+      if (cached && cached.data) CHAT_STATE.mediaCache[mediaId] = cached;
+    } catch (e) {}
+    hideLoader();
+  }
+  if (!cached || !cached.data) {
+    return showToast('تعذر تحميل الصورة.', 'error');
+  }
+
+  CHAT_STATE.lightboxDataUrl = cached.data;
+  CHAT_STATE.lightboxFileName = `chat-photo-${Date.now()}.jpg`;
+  document.getElementById('lightboxSenderName').textContent = senderName ? `صورة من ${senderName}` : 'معاينة الصورة';
+  document.getElementById('lightboxCaptionText').textContent = caption || '';
+  document.getElementById('lightboxImgEl').src = cached.data;
+  document.getElementById('chatImageLightbox').classList.remove('hidden');
+}
+
+function closeChatImageLightbox() {
+  document.getElementById('chatImageLightbox').classList.add('hidden');
+  document.getElementById('lightboxImgEl').src = '';
+}
+
+function downloadLightboxImage() {
+  const dataUrl = CHAT_STATE.lightboxDataUrl;
+  if (!dataUrl) return;
+  const fname = CHAT_STATE.lightboxFileName || 'chat-image.jpg';
+
+  if (window.AndroidApp && typeof window.AndroidApp.saveImageFromBase64 === 'function') {
+    const base64Only = dataUrl.split(',')[1];
+    window.AndroidApp.saveImageFromBase64(base64Only, fname);
+    showToast('تم حفظ الصورة في معرض الصور (Pictures/Energy-2027).', 'success');
+    return;
+  }
+
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = fname;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast('تم حفظ الصورة على جهازك.', 'success');
+}
+
+/* --- تسجيل وإرسال الرسائل الصوتية (Voice Notes) --- */
+function pickSupportedAudioMime() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+    'audio/ogg'
+  ];
+  for (const m of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(m)) return m;
+    } catch (e) {}
+  }
+  return '';
+}
+
+async function startVoiceRecording() {
+  if (CHAT_STATE.isRecording) return;
+  if (!CHAT_STATE.db || !CHAT_STATE.activeSubjectId || !APP_STATE.user) return;
+  if (!canAccessSubjectChat(CHAT_STATE.activeSubjectId)) {
+    return showToast('يجب تسجيل المادة أولاً للمشاركة في الدردشة.', 'error');
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    return showToast('التسجيل الصوتي غير مدعوم على هذا المتصفح أو يحتاج تحديث التطبيق.', 'error');
+  }
+
+  stopActiveVoicePlayback();
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = pickSupportedAudioMime();
+    const options = { audioBitsPerSecond: 24000 };
+    if (mime) options.mimeType = mime;
+
+    let recorder;
+    try {
+      recorder = new MediaRecorder(stream, options);
+    } catch (e) {
+      recorder = new MediaRecorder(stream);
+    }
+
+    CHAT_STATE.recStream = stream;
+    CHAT_STATE.mediaRecorder = recorder;
+    CHAT_STATE.recChunks = [];
+    CHAT_STATE.isRecording = true;
+    CHAT_STATE.isRecPaused = false;
+    CHAT_STATE.recCancelFlag = false;
+    CHAT_STATE.recElapsedMs = 0;
+    CHAT_STATE.recStartedAt = Date.now();
+
+    recorder.ondataavailable = ev => {
+      if (ev.data && ev.data.size > 0) CHAT_STATE.recChunks.push(ev.data);
+    };
+
+    recorder.onstop = () => {
+      const wasCanceled = CHAT_STATE.recCancelFlag;
+      const chunks = CHAT_STATE.recChunks.slice();
+      const totalMs = CHAT_STATE.recElapsedMs + (CHAT_STATE.isRecPaused ? 0 : (Date.now() - CHAT_STATE.recStartedAt));
+      const actualMime = recorder.mimeType || mime || 'audio/webm';
+      cleanupVoiceRecorderResources();
+
+      if (wasCanceled || !chunks.length) return;
+      const durSec = Math.max(1, Math.round(totalMs / 1000));
+      const blob = new Blob(chunks, { type: actualMime });
+      uploadAndSendVoiceBlob(blob, durSec, actualMime);
+    };
+
+    recorder.start(250);
+
+    // إظهار شريط التسجيل الحي وإخفاء صندوق الكتابة مؤقتاً
+    const comp = document.getElementById('chatComposerBar');
+    const recBar = document.getElementById('chatRecordingBar');
+    if (comp) comp.classList.add('hidden');
+    if (recBar) recBar.classList.remove('hidden');
+    if (CHAT_STATE.emojiOpen) toggleChatEmojiPanel(false);
+
+    // مؤقت التسجيل (حد أقصى دقيقتين = 120 ثانية)
+    const timerEl = document.getElementById('chatRecTimer');
+    if (timerEl) timerEl.textContent = '00:00';
+    CHAT_STATE.recInterval = setInterval(() => {
+      if (!CHAT_STATE.isRecording || CHAT_STATE.isRecPaused) return;
+      const ms = CHAT_STATE.recElapsedMs + (Date.now() - CHAT_STATE.recStartedAt);
+      const sec = Math.floor(ms / 1000);
+      if (timerEl) timerEl.textContent = formatSecondsMMSS(sec);
+      if (sec >= 120) {
+        showToast('تم الوصول للحد الأقصى للتسجيل (دقيقتان) وجاري الإرسال...', 'info');
+        finishAndSendVoiceRecording();
+      }
+    }, 250);
+
+    startLiveRecWaveform(stream);
+  } catch (err) {
+    cleanupVoiceRecorderResources();
+    showToast('يرجى السماح بإذن الميكروفون لتسجيل الرسائل الصوتية.', 'error');
+  }
+}
+
+function startLiveRecWaveform(stream) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = new AC();
+    const src = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 64;
+    src.connect(analyser);
+    CHAT_STATE.recAudioCtx = ctx;
+    CHAT_STATE.recAnalyser = analyser;
+
+    const dataArr = new Uint8Array(analyser.frequencyBinCount);
+    const animate = () => {
+      if (!CHAT_STATE.isRecording) return;
+      CHAT_STATE.recAnimFrame = requestAnimationFrame(animate);
+      const bars = document.querySelectorAll('#chatRecWave span');
+      if (!bars.length) return;
+      if (CHAT_STATE.isRecPaused) {
+        bars.forEach(b => { b.style.height = '5px'; });
+        return;
+      }
+      analyser.getByteFrequencyData(dataArr);
+      bars.forEach((b, i) => {
+        const val = dataArr[i % dataArr.length] || 0;
+        const px = Math.max(5, Math.min(28, Math.round((val / 255) * 28)));
+        b.style.height = px + 'px';
+      });
+    };
+    animate();
+  } catch (e) {}
+}
+
+function togglePauseVoiceRecording() {
+  const rec = CHAT_STATE.mediaRecorder;
+  if (!rec || !CHAT_STATE.isRecording) return;
+  const btn = document.getElementById('chatRecPauseBtn');
+  const dot = document.getElementById('chatRecDot');
+
+  try {
+    if (!CHAT_STATE.isRecPaused && rec.state === 'recording') {
+      rec.pause();
+      CHAT_STATE.recElapsedMs += (Date.now() - CHAT_STATE.recStartedAt);
+      CHAT_STATE.isRecPaused = true;
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-play"></i>';
+      if (dot) dot.classList.add('paused');
+    } else if (CHAT_STATE.isRecPaused && rec.state === 'paused') {
+      rec.resume();
+      CHAT_STATE.recStartedAt = Date.now();
+      CHAT_STATE.isRecPaused = false;
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-pause"></i>';
+      if (dot) dot.classList.remove('paused');
+    }
+  } catch (e) {}
+}
+
+function cancelVoiceRecording() {
+  stopAndCleanupVoiceRecorder(true);
+  showToast('تم إلغاء التسجيل الصوتي.', 'info');
+}
+
+function finishAndSendVoiceRecording() {
+  stopAndCleanupVoiceRecorder(false);
+}
+
+function stopAndCleanupVoiceRecorder(cancel = true) {
+  CHAT_STATE.recCancelFlag = cancel;
+  if (CHAT_STATE.mediaRecorder && CHAT_STATE.mediaRecorder.state !== 'inactive') {
+    try { CHAT_STATE.mediaRecorder.stop(); } catch (e) { cleanupVoiceRecorderResources(); }
+  } else {
+    cleanupVoiceRecorderResources();
+  }
+}
+
+function cleanupVoiceRecorderResources() {
+  CHAT_STATE.isRecording = false;
+  CHAT_STATE.isRecPaused = false;
+  if (CHAT_STATE.recInterval) {
+    clearInterval(CHAT_STATE.recInterval);
+    CHAT_STATE.recInterval = null;
+  }
+  if (CHAT_STATE.recAnimFrame) {
+    cancelAnimationFrame(CHAT_STATE.recAnimFrame);
+    CHAT_STATE.recAnimFrame = null;
+  }
+  if (CHAT_STATE.recAudioCtx) {
+    try { CHAT_STATE.recAudioCtx.close(); } catch (e) {}
+    CHAT_STATE.recAudioCtx = null;
+    CHAT_STATE.recAnalyser = null;
+  }
+  if (CHAT_STATE.recStream) {
+    try { CHAT_STATE.recStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    CHAT_STATE.recStream = null;
+  }
+  CHAT_STATE.mediaRecorder = null;
+  CHAT_STATE.recChunks = [];
+
+  const recBar = document.getElementById('chatRecordingBar');
+  const comp = document.getElementById('chatComposerBar');
+  const dot = document.getElementById('chatRecDot');
+  const pBtn = document.getElementById('chatRecPauseBtn');
+  if (recBar) recBar.classList.add('hidden');
+  if (comp) comp.classList.remove('hidden');
+  if (dot) dot.classList.remove('paused');
+  if (pBtn) pBtn.innerHTML = '<i class="fa-solid fa-pause"></i>';
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر تحويل التسجيل الصوتي'));
+    reader.onload = ev => resolve(ev.target.result);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function uploadAndSendVoiceBlob(blob, durationSec, mimeType) {
+  if (!CHAT_STATE.db || !CHAT_STATE.activeSubjectId || !APP_STATE.user) return;
+  if (blob.size > 3.5 * 1024 * 1024) {
+    return showToast('حجم التسجيل الصوتي كبير جداً، حاول تسجيل رسالة أقصر.', 'error');
+  }
+
+  const subjectId = CHAT_STATE.activeSubjectId;
+  const u = APP_STATE.user;
+  const roleStr = isUserSuperAdmin() ? 'super' : (canManageSubject(subjectId) ? 'admin' : 'student');
+  const replyCopy = CHAT_STATE.replyTo ? Object.assign({}, CHAT_STATE.replyTo) : null;
+  cancelChatContext();
+
+  try {
+    const dataUrl = await blobToDataUrl(blob);
+    const mediaId = 'aud_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+
+    await CHAT_STATE.db.ref(`chatRooms/${subjectId}/media/${mediaId}`).set({
+      type: 'audio',
+      mime: mimeType || 'audio/webm',
+      data: dataUrl,
+      duration: durationSec,
+      ts: Date.now()
+    });
+    CHAT_STATE.mediaCache[mediaId] = { type: 'audio', data: dataUrl, mime: mimeType || 'audio/webm' };
+
+    const payload = {
+      uid: u.id,
+      name: u.name,
+      role: roleStr,
+      text: '',
+      mediaType: 'audio',
+      mediaId: mediaId,
+      mediaDuration: durationSec,
+      ts: Date.now(),
+      edited: false,
+      deleted: false
+    };
+    if (replyCopy) payload.replyTo = replyCopy;
+
+    await CHAT_STATE.db.ref(`chatRooms/${subjectId}/messages`).push(payload);
+    SoundEngine.playOutgoingMessage();
+    scrollChatToBottom(true);
+  } catch (err) {
+    showToast('فشل إرسال الرسالة الصوتية: ' + err.message, 'error');
+  }
+}
+
+/* --- مشغّل الرسائل الصوتية المخصص داخل الفقاعة --- */
+function stopActiveVoicePlayback() {
+  if (CHAT_STATE.activeAudio) {
+    try { CHAT_STATE.activeAudio.pause(); } catch (e) {}
+    CHAT_STATE.activeAudio = null;
+  }
+  if (CHAT_STATE.activeAudioMsgId) {
+    const prevId = CHAT_STATE.activeAudioMsgId;
+    CHAT_STATE.activeAudioMsgId = null;
+    updateVoicePlayerVisual(prevId, false, 0, null);
+  }
+}
+
+async function toggleVoiceMessagePlayback(msgId, mediaId) {
+  // إذا كان نفس التسجيل يعمل حالياً -> إيقاف مؤقت / استئناف
+  if (CHAT_STATE.activeAudioMsgId === msgId && CHAT_STATE.activeAudio) {
+    const audio = CHAT_STATE.activeAudio;
+    if (audio.paused) {
+      audio.play().catch(() => {});
+      updateVoicePlayerVisual(msgId, true);
+    } else {
+      audio.pause();
+      updateVoicePlayerVisual(msgId, false);
+    }
+    return;
+  }
+
+  stopActiveVoicePlayback();
+
+  const btn = document.getElementById('voicebtn-' + msgId);
+  let cached = CHAT_STATE.mediaCache[mediaId];
+  if ((!cached || !cached.data) && CHAT_STATE.db && CHAT_STATE.activeSubjectId) {
+    if (btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+    try {
+      const snap = await CHAT_STATE.db.ref(`chatRooms/${CHAT_STATE.activeSubjectId}/media/${mediaId}`).once('value');
+      cached = snap.val();
+      if (cached && cached.data) CHAT_STATE.mediaCache[mediaId] = cached;
+    } catch (e) {}
+  }
+
+  if (!cached || !cached.data) {
+    if (btn) btn.innerHTML = '<i class="fa-solid fa-play"></i>';
+    return showToast('تعذر تحميل الرسالة الصوتية.', 'error');
+  }
+
+  try {
+    const audio = new Audio(cached.data);
+    audio.playbackRate = CHAT_STATE.audioSpeed || 1;
+    CHAT_STATE.activeAudio = audio;
+    CHAT_STATE.activeAudioMsgId = msgId;
+
+    audio.ontimeupdate = () => {
+      if (CHAT_STATE.activeAudioMsgId !== msgId) return;
+      const m = CHAT_STATE.messagesMap[msgId];
+      const total = (audio.duration && isFinite(audio.duration)) ? audio.duration : Number((m && m.mediaDuration) || 1);
+      const ratio = total > 0 ? Math.min(1, audio.currentTime / total) : 0;
+      updateVoicePlayerVisual(msgId, !audio.paused, ratio, audio.currentTime);
+    };
+
+    audio.onended = () => {
+      if (CHAT_STATE.activeAudioMsgId !== msgId) return;
+      const m = CHAT_STATE.messagesMap[msgId];
+      CHAT_STATE.activeAudio = null;
+      CHAT_STATE.activeAudioMsgId = null;
+      updateVoicePlayerVisual(msgId, false, 0, Number((m && m.mediaDuration) || 0));
+    };
+
+    await audio.play();
+    updateVoicePlayerVisual(msgId, true);
+  } catch (err) {
+    stopActiveVoicePlayback();
+    showToast('تعذر تشغيل الرسالة الصوتية على هذا الجهاز.', 'error');
+  }
+}
+
+function updateVoicePlayerVisual(msgId, isPlaying, progressRatio = null, displaySec = null) {
+  const btn = document.getElementById('voicebtn-' + msgId);
+  if (btn) btn.innerHTML = `<i class="fa-solid ${isPlaying ? 'fa-pause' : 'fa-play'}"></i>`;
+
+  if (progressRatio !== null) {
+    const bars = document.querySelectorAll(`#voicewave-${msgId} .voice-wave-bar`);
+    const playedCount = Math.round(progressRatio * bars.length);
+    bars.forEach((b, i) => b.classList.toggle('played', i < playedCount));
+  }
+
+  if (displaySec !== null) {
+    const timeEl = document.getElementById('voicetime-' + msgId);
+    if (timeEl) timeEl.textContent = formatSecondsMMSS(displaySec);
+  }
+}
+
+function seekVoiceMessage(e, msgId) {
+  if (CHAT_STATE.activeAudioMsgId !== msgId || !CHAT_STATE.activeAudio) return;
+  const track = document.getElementById('voicewave-' + msgId);
+  if (!track) return;
+  const rect = track.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  const audio = CHAT_STATE.activeAudio;
+  if (audio.duration && isFinite(audio.duration)) {
+    audio.currentTime = ratio * audio.duration;
+  }
+}
+
+function cycleVoicePlaybackSpeed() {
+  const speeds = [1, 1.5, 2];
+  const idx = speeds.indexOf(CHAT_STATE.audioSpeed);
+  CHAT_STATE.audioSpeed = speeds[(idx + 1) % speeds.length];
+  if (CHAT_STATE.activeAudio) {
+    CHAT_STATE.activeAudio.playbackRate = CHAT_STATE.audioSpeed;
+  }
+  document.querySelectorAll('.voice-speed-btn').forEach(btn => {
+    btn.textContent = `${CHAT_STATE.audioSpeed}x`;
+  });
 }

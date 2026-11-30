@@ -14,7 +14,7 @@
   <meta name="theme-color" content="#f5f7fa">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="هندسة الطاقة">
+  <meta name="apple-mobile-web-app-title" content="منصة هندسة الطاقة والنظم الكهربية">
   <link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
@@ -1493,6 +1493,32 @@
             تحديث لاحقاً
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  
+  <!-- ======================================================== -->
+  <!-- عارض صور الدردشة بملء الشاشة (Image Lightbox) -->
+  <!-- ======================================================== -->
+  <div id="chatImageLightbox" class="modal-overlay hidden" onclick="closeChatImageLightbox()">
+    <div class="lightbox-container" onclick="event.stopPropagation()">
+      <div class="lightbox-header">
+        <div class="lightbox-meta">
+          <strong id="lightboxSenderName">صورة</strong>
+          <small id="lightboxCaptionText"></small>
+        </div>
+        <div class="lightbox-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="downloadLightboxImage()">
+            <i class="fa-solid fa-download"></i> حفظ الصورة
+          </button>
+          <button type="button" class="icon-btn" onclick="closeChatImageLightbox()" title="إغلاق">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      </div>
+      <div class="lightbox-body">
+        <img id="lightboxImgEl" src="" alt="معاينة الصورة">
       </div>
     </div>
   </div>

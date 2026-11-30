@@ -1,4 +1,4 @@
-const CACHE_NAME = 'energy-2027-v6';
+const CACHE_NAME = 'energy-2027-v6-1';
 const CORE_ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/logo.png', '/icon-192.png', '/manifest.json'];
 
 self.addEventListener('install', event => {
