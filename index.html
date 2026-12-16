@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl" data-theme="light">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>منصة هندسة الطاقة والنظم الكهربية</title>
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,6 +31,32 @@
 
   <!-- حاوية التنبيهات -->
   <div id="toastContainer" class="toast-container"></div>
+
+  <!-- شريط تقدم التحميل الحي بالنسبة المئوية (%) -->
+  <div id="downloadProgressCard" class="dl-progress-card hidden" role="status" aria-live="polite">
+    <div class="dl-prog-top">
+      <div class="dl-prog-title-wrap">
+        <span class="dl-prog-icon"><i class="fa-solid fa-cloud-arrow-down"></i></span>
+        <div class="dl-prog-text">
+          <strong id="dlProgTitle">جاري التحميل...</strong>
+          <small id="dlProgStatus">جاري تجهيز الملف...</small>
+        </div>
+      </div>
+      <div class="dl-prog-right">
+        <span id="dlProgPct" class="dl-prog-pct">0%</span>
+        <button type="button" id="dlProgCancelBtn" class="dl-prog-cancel-btn" onclick="cancelActiveDownload()" title="إلغاء التحميل">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+    <div class="dl-prog-track">
+      <div id="dlProgFill" class="dl-prog-fill" style="width: 0%"></div>
+    </div>
+    <div class="dl-prog-foot">
+      <span id="dlProgSizeText">0 MB</span>
+      <span id="dlProgHint">يمكنك تصفح المنصة أثناء التحميل</span>
+    </div>
+  </div>
 
   <!-- ======================================================== -->
   <!-- شاشة تسجيل الدخول وإنشاء الحساب (تصميم هادئ ومنظم) -->
@@ -269,6 +295,14 @@
               <button class="dropdown-item" onclick="openNotificationsModal(); document.getElementById('userDropdown').classList.add('hidden');">
                 <i class="fa-regular fa-bell"></i>
                 <span>سجل الإشعارات المرسلة</span>
+              </button>
+              <button class="dropdown-item" onclick="refreshData(true); document.getElementById('userDropdown').classList.add('hidden');">
+                <i class="fa-solid fa-arrows-rotate"></i>
+                <span>تحديث البيانات</span>
+              </button>
+              <button class="dropdown-item" onclick="toggleNotificationSound(); document.getElementById('userDropdown').classList.add('hidden');">
+                <i class="fa-solid fa-volume-high"></i>
+                <span>صوت الإشعارات والدردشة</span>
               </button>
               <button class="dropdown-item" onclick="openChangePasswordModal()">
                 <i class="fa-solid fa-key"></i>

@@ -1764,3 +1764,413 @@ button, input, select, textarea { font-family: inherit; }
   font-size: 0.7rem; font-weight: 700; color: var(--warning);
   background: var(--warning-soft); padding: 1px 8px; border-radius: 99px;
 }
+
+
+/* ============================================================================
+ * إصلاح تنسيق الموبايل والأندرويد بالكامل + شريط تقدم التحميل الحي (%) (v6.4)
+ * ============================================================================ */
+html, body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.app-shell {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.main-wrapper {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.topbar {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.content-area {
+  min-width: 0;
+  max-width: 1260px;
+}
+
+.category-block, .panel-card, .detail-header, .admin-card {
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* --- شريط تقدم التحميل العائم بالنسبة المئوية (%) --- */
+.dl-progress-card {
+  position: fixed;
+  bottom: 20px;
+  left: 20px;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-top: 3px solid var(--primary);
+  border-radius: 15px;
+  padding: 13px 15px;
+  box-shadow: var(--shadow-lg);
+  z-index: 260;
+  animation: pageFade 0.18s ease-out;
+}
+.dl-prog-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.dl-prog-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.dl-prog-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.98rem;
+  flex-shrink: 0;
+}
+.dl-prog-text {
+  min-width: 0;
+  flex: 1;
+}
+.dl-prog-text strong {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dl-prog-text small {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dl-prog-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.dl-prog-pct {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--primary);
+  background: var(--primary-soft);
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-variant-numeric: tabular-nums;
+  min-width: 50px;
+  text-align: center;
+}
+.dl-prog-cancel-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  transition: 0.14s;
+}
+.dl-prog-cancel-btn:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: rgba(184, 59, 59, 0.3);
+}
+.dl-prog-track {
+  width: 100%;
+  height: 9px;
+  border-radius: 99px;
+  background: var(--border-color);
+  overflow: hidden;
+  position: relative;
+}
+.dl-prog-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--primary), #3d75ab);
+  transition: width 0.22s ease;
+}
+.dl-prog-fill.indeterminate {
+  width: 38% !important;
+  position: absolute;
+  top: 0;
+  right: 0;
+  animation: dlIndeterminate 1.25s infinite ease-in-out;
+}
+.dl-prog-fill.is-done {
+  background: var(--success);
+}
+@keyframes dlIndeterminate {
+  0% { transform: translateX(110%); }
+  100% { transform: translateX(-280%); }
+}
+.dl-prog-foot {
+  margin-top: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* شريط تقدم مصغر مدمج داخل عنصر الفيديو / الـ PDF أثناء تحميله */
+.item-inline-progress {
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+}
+.item-inline-prog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--primary);
+  margin-bottom: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.item-inline-prog-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--border-color);
+  overflow: hidden;
+  position: relative;
+}
+.item-inline-prog-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--primary);
+  transition: width 0.22s ease;
+}
+.item-inline-prog-fill.indeterminate {
+  width: 36% !important;
+  position: absolute;
+  top: 0;
+  right: 0;
+  animation: dlIndeterminate 1.25s infinite ease-in-out;
+}
+
+/* --- ضبط شاشات الموبايل والتابلت (960px فأقل) --- */
+@media (max-width: 960px) {
+  .main-wrapper {
+    margin-right: 0;
+    width: 100%;
+    max-width: 100vw;
+    padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  }
+  .mobile-bottom-nav {
+    display: flex;
+    width: 100%;
+    max-width: 100vw;
+    left: 0;
+    right: 0;
+    padding: 6px 2px calc(6px + env(safe-area-inset-bottom, 0px));
+    box-sizing: border-box;
+  }
+  .mobile-nav-item {
+    min-width: 0;
+    flex: 1 1 0;
+    padding: 4px 1px;
+    font-size: 0.65rem;
+    gap: 2px;
+    overflow: hidden;
+  }
+  .mobile-nav-item i { font-size: 1rem; }
+  .mobile-nav-item span {
+    display: block;
+    width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+  }
+  .dl-progress-card {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-width: none;
+  }
+  .toast-container {
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    left: 10px;
+    right: 10px;
+    max-width: none;
+  }
+}
+
+/* --- ضبط شاشات الموبايل الصغيرة وتطبيق الأندرويد (640px فأقل) --- */
+@media (max-width: 640px) {
+  .topbar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .topbar-right {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 7px;
+  }
+  .topbar-logo-img { width: 32px; height: 32px; }
+  .topbar-platform-name { display: none; }
+  .topbar-title-group h2 { font-size: 0.88rem; }
+
+  .topbar-left {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .icon-btn {
+    width: 32px;
+    height: 32px;
+    font-size: 0.84rem;
+    border-radius: 9px;
+  }
+  .topbar-support-btn, .topbar-update-btn {
+    height: 32px;
+    padding: 0 8px;
+    border-radius: 9px;
+  }
+  /* إخفاء أيقونتي الصوت والتحديث من الشريط العلوي بالموبايل لأنهما متوفرتان داخل قائمة المستخدم */
+  #soundToggleTopBtn, #refreshBtn {
+    display: none;
+  }
+  .user-pill-btn {
+    padding: 2px;
+    border-radius: 50%;
+    gap: 0;
+  }
+  .user-pill-info, .user-chevron {
+    display: none;
+  }
+  .user-avatar {
+    width: 30px;
+    height: 30px;
+    font-size: 0.8rem;
+  }
+  .user-dropdown {
+    left: 0;
+    right: auto;
+    width: min(244px, calc(100vw - 20px));
+  }
+
+  .content-area {
+    padding: 12px 10px 22px;
+  }
+  .detail-header {
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .detail-header h3 { font-size: 1.04rem; }
+  .inner-tabs {
+    gap: 6px;
+    padding-bottom: 6px;
+    margin-bottom: 12px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .inner-tab {
+    padding: 7px 11px;
+    font-size: 0.78rem;
+  }
+
+  /* تنسيق أنيق ومتوازن لكروت الفيديوهات وملفات PDF على شاشة الموبايل */
+  .category-block {
+    padding: 12px;
+    border-radius: 14px;
+    margin-bottom: 12px;
+  }
+  .category-title {
+    font-size: 0.86rem;
+    margin-bottom: 8px;
+    padding-bottom: 7px;
+  }
+  .resource-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+    padding: 11px;
+    border-radius: 11px;
+  }
+  .resource-left {
+    min-width: 0;
+    width: 100%;
+    gap: 9px;
+  }
+  .resource-title {
+    font-size: 0.84rem;
+    line-height: 1.45;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    word-break: break-word;
+  }
+  .resource-actions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .resource-actions .btn {
+    flex: 1 1 auto;
+    padding: 7px 9px;
+    font-size: 0.76rem;
+    border-radius: 9px;
+    white-space: nowrap;
+  }
+
+  .stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+  .stat-card {
+    padding: 12px;
+    gap: 10px;
+  }
+  .stat-icon { width: 36px; height: 36px; font-size: 0.95rem; }
+  .stat-value { font-size: 1.15rem; }
+  .stat-label { font-size: 0.72rem; }
+
+  .subjects-grid, .hub-grid, .picker-grid, .onboarding-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .setup-prompt-info, .focus-next-info, .focus-row-main, .portal-hero-left,
+  .offline-banner-left, .offline-lib-info {
+    min-width: 0;
+  }
+}

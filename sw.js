@@ -1,5 +1,5 @@
-const CACHE_NAME = 'energy-2027-v6-3';
-const CDN_CACHE = 'energy-2027-cdn-v6-3';
+const CACHE_NAME = 'energy-2027-v6-4';
+const CDN_CACHE = 'energy-2027-cdn-v6-4';
 const CORE_ASSETS = [
   '/',
   '/index.html',

@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbweDiY7uinVooKWMujU-5MoOqJy8ZK06cxNHZ28LGw0mZd-AQDmVKY084gPZBWPSliU/exec';
-const CACHE_STORAGE_KEY = 'epse_app_cache_v6_3';
+const CACHE_STORAGE_KEY = 'epse_app_cache_v6_4';
 const SOUND_PREF_KEY = 'epse_sound_enabled_v6';
 const CHAT_SEEN_KEY = 'epse_chat_seen_v6';
 const MANUAL_FIREBASE_CONFIG = null; // اختياري: يمكنك ضبط إعدادات Firebase مباشرة من لوحة الأدمن
@@ -38,6 +38,9 @@ const APP_STATE = {
   firebaseConfig: null,
   driveApiKey: '',
   activeDownloadAbort: null,
+  activeDownloadKey: null,
+  activeDownloadMode: null,
+  activeDownloadProgress: null,
   enrolledCounts: {},
   knownNotifMaxTs: 0,
   updatePromptShownCode: null,
@@ -321,10 +324,16 @@ function hideLoader() {
 }
 
 function cancelActiveDownload() {
+  const key = APP_STATE.activeDownloadKey;
+  const mode = APP_STATE.activeDownloadMode;
   if (APP_STATE.activeDownloadAbort) {
     try { APP_STATE.activeDownloadAbort.abort(); } catch (e) {}
     APP_STATE.activeDownloadAbort = null;
   }
+  if (mode === 'android' && key && window.AndroidApp && typeof window.AndroidApp.cancelOfflineDownload === 'function') {
+    try { window.AndroidApp.cancelOfflineDownload(key); } catch (e) {}
+  }
+  hideDownloadProgressBar();
   hideLoader();
   showToast('تم إلغاء التحميل.', 'info');
 }
@@ -2174,6 +2183,7 @@ function renderSubjectDetail(subjectId) {
                   <i class="fa-solid fa-download"></i> تحميل
                 </button>
               </div>
+              ${renderInlineDownloadBarHtml('File:' + f.ID)}
             </div>`;
         }).join('')}
       </div>`;
@@ -2225,6 +2235,7 @@ function renderSubjectDetail(subjectId) {
                   <i class="fa-solid fa-up-right-from-square"></i> فتح الرابط
                 </a>
               </div>
+              ${renderInlineDownloadBarHtml('Video:' + v.ID)}
             </div>`;
         }).join('')}
       </div>`;
@@ -5432,14 +5443,45 @@ function initOfflineEngine() {
     showToast('انقطع الاتصال بالإنترنت — تم تفعيل وضع أوفلاين.', 'info');
   });
 
-  // Callback من تطبيق الأندرويد عند اكتمال حفظ ملف/فيديو كبير أوفلاين
+  // Callbacks من تطبيق الأندرويد لمتابعة شريط تقدم التحميل (%) واكتمال الحفظ أوفلاين
+  window.onAndroidOfflineProgress = (key, title, pct, downloadedBytes, totalBytes, statusText) => {
+    updateDownloadProgressBar(
+      key,
+      title,
+      Number(pct),
+      Number(downloadedBytes || 0),
+      Number(totalBytes || 0),
+      statusText || 'جاري التحميل أوفلاين على الهاتف...',
+      'android'
+    );
+  };
   window.onAndroidOfflineSaved = (key, title, sizeBytes) => {
+    completeDownloadProgressBar(key, title, Number(sizeBytes || 0));
     refreshOfflineIndex().then(() => {
       showToast(`تم حفظ "${title}" للتشغيل أوفلاين على الهاتف!`, 'success');
     });
   };
   window.onAndroidOfflineFailed = (key, errMsg) => {
+    if (APP_STATE.activeDownloadKey === key) hideDownloadProgressBar();
     showToast(errMsg || 'تعذر حفظ الملف أوفلاين على الهاتف.', 'error');
+  };
+  window.onAndroidUpdateProgress = (pct, downloadedBytes, totalBytes) => {
+    updateDownloadProgressBar(
+      'AppUpdate',
+      'تحديث تطبيق منصة هندسة الطاقة',
+      Number(pct),
+      Number(downloadedBytes || 0),
+      Number(totalBytes || 0),
+      'جاري تحميل التحديث الجديد...',
+      'android-update'
+    );
+  };
+  window.onAndroidUpdateFinished = (success) => {
+    if (success) {
+      completeDownloadProgressBar('AppUpdate', 'تحديث التطبيق جاهز للتثبيت', 0);
+    } else {
+      hideDownloadProgressBar();
+    }
   };
 
   refreshOfflineIndex();
@@ -5582,7 +5624,7 @@ async function fetchBlobWithProgress(url, onProgress, options = {}) {
   return await resp.blob();
 }
 
-async function fetchDriveFileViaApiKey(driveId, fallbackMime, title, signal) {
+async function fetchDriveFileViaApiKey(driveId, fallbackMime, title, signal, progressKey = '') {
   const apiKey = String(APP_STATE.driveApiKey || '').trim();
   if (!apiKey) throw new Error('مفتاح Google Drive API غير مضبوط.');
 
@@ -5609,17 +5651,21 @@ async function fetchDriveFileViaApiKey(driveId, fallbackMime, title, signal) {
   if (meta && meta.size) knownSize = Number(meta.size);
   if (meta && meta.mimeType) mimeType = meta.mimeType;
 
-  // 2. تحميل مباشر من سيرفرات جوجل لجهاز المستخدم مع عرض النسبة المئوية الحية
+  if (progressKey) {
+    updateDownloadProgressBar(progressKey, title, 0, 0, knownSize, 'جاري التحميل المباشر...', 'web');
+  }
+
+  // 2. تحميل مباشر من سيرفرات جوجل لجهاز المستخدم مع تحديث شريط النسبة المئوية (%)
   const mediaUrl = buildDriveMediaApiUrl(driveId, apiKey);
+  let lastPaint = 0;
   const blob = await fetchBlobWithProgress(
     mediaUrl,
     (pct, rec, tot) => {
-      const lbl = document.getElementById('loaderText');
-      if (!lbl) return;
-      if (tot > 0) {
-        lbl.textContent = `جاري تحميل "${title}" أوفلاين: ${pct}% (${formatBytesSize(rec)} / ${formatBytesSize(tot)})`;
-      } else {
-        lbl.textContent = `جاري تحميل "${title}" أوفلاين: ${formatBytesSize(rec)}...`;
+      const now = Date.now();
+      if (now - lastPaint < 110 && pct < 100) return;
+      lastPaint = now;
+      if (progressKey) {
+        updateDownloadProgressBar(progressKey, title, tot > 0 ? pct : -1, rec, tot, 'جاري التحميل أوفلاين...', 'web');
       }
     },
     { signal, knownTotalBytes: knownSize, fallbackMime: mimeType }
@@ -5631,7 +5677,7 @@ async function fetchDriveFileViaApiKey(driveId, fallbackMime, title, signal) {
   return blob;
 }
 
-/* --- حفظ ملف PDF أوفلاين (ويب + آيفون + أندرويد — يدعم كل الأحجام مع Drive API Key) --- */
+/* --- حفظ ملف PDF أوفلاين (ويب + آيفون + أندرويد مع شريط نسبة مئوية حي %) --- */
 async function savePdfForOffline(fileId) {
   if (!navigator.onLine) return showToast('اتصل بالإنترنت أولاً لحفظ الملف أوفلاين.', 'error');
   const f = APP_STATE.files.find(x => x.ID === fileId);
@@ -5644,17 +5690,17 @@ async function savePdfForOffline(fileId) {
 
   const controller = new AbortController();
   APP_STATE.activeDownloadAbort = controller;
-  showLoader(`جاري حفظ "${f.Title}" للتشغيل أوفلاين...`, true);
+  updateDownloadProgressBar(key, f.Title, -1, 0, 0, 'جاري تجهيز تحميل ملف PDF...', 'web');
 
   try {
     let blob = null;
     if (driveId) {
       if (apiKey) {
         try {
-          blob = await fetchDriveFileViaApiKey(driveId, 'application/pdf', f.Title, controller.signal);
+          blob = await fetchDriveFileViaApiKey(driveId, 'application/pdf', f.Title, controller.signal, key);
         } catch (driveApiErr) {
           if (controller.signal.aborted) return;
-          // محاولة احتياطية عبر Apps Script للملفات الأقل من 35MB
+          updateDownloadProgressBar(key, f.Title, -1, 0, 0, 'جاري السحب عبر الخادم الاحتياطي...', 'web');
           const res = await callApi('getFileContent', { fileId: f.ID });
           if (res.success) {
             blob = base64ToBlob(res.base64Data, res.mimeType || 'application/pdf');
@@ -5665,10 +5711,10 @@ async function savePdfForOffline(fileId) {
       } else {
         const res = await callApi('getFileContent', { fileId: f.ID });
         if (!res.success) {
-          hideLoader();
+          hideDownloadProgressBar();
           if (res.tooLarge && window.AndroidApp && typeof window.AndroidApp.downloadOfflineMedia === 'function') {
+            updateDownloadProgressBar(key, f.Title, -1, 0, 0, 'بدأ التحميل المباشر على الهاتف...', 'android');
             window.AndroidApp.downloadOfflineMedia(key, 'File', f.ID, f.SubjectID, subName, f.Category, f.Title, buildDriveDirectFallbackUrl(driveId), 'application/pdf');
-            showToast('الملف كبير — بدأ الحفظ المباشر أوفلاين في ذاكرة الهاتف...', 'info');
             return;
           }
           return showToast(res.message || 'تعذر تحميل الملف. لتفعيل الأحجام الكبيرة أضف Google Drive API Key من لوحة الأدمن.', 'error');
@@ -5677,20 +5723,23 @@ async function savePdfForOffline(fileId) {
       }
     } else if (f.DriveUrl) {
       try {
+        let lastPaint = 0;
         blob = await fetchBlobWithProgress(
           f.DriveUrl,
           (pct, rec, tot) => {
-            const lbl = document.getElementById('loaderText');
-            if (lbl) lbl.textContent = tot > 0 ? `جاري حفظ "${f.Title}" أوفلاين (${pct}%)...` : `جاري حفظ "${f.Title}" أوفلاين (${formatBytesSize(rec)})...`;
+            const now = Date.now();
+            if (now - lastPaint < 110 && pct < 100) return;
+            lastPaint = now;
+            updateDownloadProgressBar(key, f.Title, tot > 0 ? pct : -1, rec, tot, 'جاري التحميل أوفلاين...', 'web');
           },
           { signal: controller.signal, fallbackMime: 'application/pdf' }
         );
       } catch (corsErr) {
         if (controller.signal.aborted) return;
-        hideLoader();
+        hideDownloadProgressBar();
         if (window.AndroidApp && typeof window.AndroidApp.downloadOfflineMedia === 'function') {
+          updateDownloadProgressBar(key, f.Title, -1, 0, 0, 'بدأ التحميل المباشر على الهاتف...', 'android');
           window.AndroidApp.downloadOfflineMedia(key, 'File', f.ID, f.SubjectID, subName, f.Category, f.Title, f.DriveUrl, 'application/pdf');
-          showToast('بدأ الحفظ أوفلاين عبر تطبيق الأندرويد...', 'info');
           return;
         }
         return showToast('المصدر الخارجي يمنع الحفظ المباشر من المتصفح. يمكنك تحميله ثم استيراده في "مكتبتي أوفلاين".', 'error');
@@ -5699,6 +5748,8 @@ async function savePdfForOffline(fileId) {
 
     if (controller.signal.aborted) return;
     if (!blob) throw new Error('لم يتم الحصول على بيانات الملف.');
+
+    updateDownloadProgressBar(key, f.Title, 99, blob.size, blob.size, 'جاري الحفظ على ذاكرة الجهاز...', 'web');
 
     await idbPutOfflineItem({
       key,
@@ -5715,17 +5766,17 @@ async function savePdfForOffline(fileId) {
       blob
     });
 
-    hideLoader();
+    completeDownloadProgressBar(key, f.Title, blob.size);
     await refreshOfflineIndex();
     showToast(`تم حفظ "${f.Title}" أوفلاين بنجاح (${formatBytesSize(blob.size)})!`, 'success');
   } catch (err) {
     if (controller.signal.aborted) return;
-    hideLoader();
+    hideDownloadProgressBar();
     showToast('تعذر حفظ الملف أوفلاين: ' + err.message, 'error');
   }
 }
 
-/* --- حفظ فيديو أوفلاين (MP4 مباشر أو Google Drive بأي حجم — ويب + آيفون + أندرويد) --- */
+/* --- حفظ فيديو أوفلاين (MP4 مباشر أو Google Drive بأي حجم — ويب + آيفون + أندرويد مع شريط %) --- */
 async function saveVideoForOffline(videoId) {
   if (!navigator.onLine) return showToast('اتصل بالإنترنت أولاً لحفظ الفيديو أوفلاين.', 'error');
   const v = APP_STATE.videos.find(x => x.ID === videoId);
@@ -5741,30 +5792,30 @@ async function saveVideoForOffline(videoId) {
   const driveId = extractDriveIdClient(srcUrl);
   const apiKey = String(APP_STATE.driveApiKey || '').trim();
 
-  // على تطبيق الأندرويد (v2.3+): التحميل الأصلي في الخلفية بأي حجم
+  // على تطبيق الأندرويد: التحميل الأصلي في الخلفية بأي حجم + عرض شريط النسبة المئوية الحي (%)
   if (window.AndroidApp && typeof window.AndroidApp.downloadOfflineMedia === 'function') {
     const dlUrl = driveId
       ? (apiKey ? buildDriveMediaApiUrl(driveId, apiKey) : buildDriveDirectFallbackUrl(driveId))
       : srcUrl;
+    updateDownloadProgressBar(key, v.Title, -1, 0, 0, 'جاري الاتصال وبدء التحميل على الهاتف...', 'android');
     window.AndroidApp.downloadOfflineMedia(key, 'Video', v.ID, v.SubjectID, subName, v.Category || 'فيديو', v.Title, dlUrl, 'video/mp4');
-    showToast(`بدأ تحميل "${v.Title}" للتشغيل أوفلاين في ذاكرة الهاتف...`, 'info');
     return;
   }
 
-  // على المتصفح والآيفون (Safari / PWA): التحميل المباشر وحفظه في IndexedDB
+  // على المتصفح والآيفون (Safari / PWA): التحميل المباشر مع شريط % وحفظه في IndexedDB
   const controller = new AbortController();
   APP_STATE.activeDownloadAbort = controller;
-  showLoader(`جاري تجهيز تحميل "${v.Title}" أوفلاين...`, true);
+  updateDownloadProgressBar(key, v.Title, -1, 0, 0, 'جاري تجهيز تحميل الفيديو...', 'web');
 
   try {
     let blob = null;
     if (driveId) {
       if (apiKey) {
-        blob = await fetchDriveFileViaApiKey(driveId, 'video/mp4', v.Title, controller.signal);
+        blob = await fetchDriveFileViaApiKey(driveId, 'video/mp4', v.Title, controller.signal, key);
       } else {
         const res = await callApi('getFileContent', { videoId: v.ID, driveFileId: driveId });
         if (!res.success) {
-          hideLoader();
+          hideDownloadProgressBar();
           const hint = res.tooLarge
             ? `حجم الفيديو (${res.sizeMB} MB) أكبر من 35 MB. لتفعيله أوفلاين على المتصفح والآيفون أضف مفتاح Google Drive API المجاني من لوحة الأدمن ← إعدادات أوفلاين (Drive).`
             : (res.message || 'تعذر تحميل الفيديو من Google Drive.');
@@ -5773,14 +5824,14 @@ async function saveVideoForOffline(videoId) {
         blob = base64ToBlob(res.base64Data, res.mimeType || 'video/mp4');
       }
     } else {
+      let lastPaint = 0;
       blob = await fetchBlobWithProgress(
         srcUrl,
         (pct, rec, tot) => {
-          const lbl = document.getElementById('loaderText');
-          if (!lbl) return;
-          lbl.textContent = tot > 0
-            ? `جاري تحميل "${v.Title}" أوفلاين: ${pct}% (${formatBytesSize(rec)} / ${formatBytesSize(tot)})`
-            : `جاري تحميل "${v.Title}" أوفلاين: ${formatBytesSize(rec)}...`;
+          const now = Date.now();
+          if (now - lastPaint < 110 && pct < 100) return;
+          lastPaint = now;
+          updateDownloadProgressBar(key, v.Title, tot > 0 ? pct : -1, rec, tot, 'جاري تحميل الفيديو أوفلاين...', 'web');
         },
         { signal: controller.signal, fallbackMime: 'video/mp4' }
       );
@@ -5789,8 +5840,7 @@ async function saveVideoForOffline(videoId) {
     if (controller.signal.aborted) return;
     if (!blob) throw new Error('لم يتم الحصول على بيانات الفيديو.');
 
-    const lbl = document.getElementById('loaderText');
-    if (lbl) lbl.textContent = `جاري حفظ "${v.Title}" (${formatBytesSize(blob.size)}) على ذاكرة الجهاز...`;
+    updateDownloadProgressBar(key, v.Title, 99, blob.size, blob.size, 'جاري حفظ الفيديو على ذاكرة الجهاز...', 'web');
 
     await idbPutOfflineItem({
       key,
@@ -5807,12 +5857,12 @@ async function saveVideoForOffline(videoId) {
       blob
     });
 
-    hideLoader();
+    completeDownloadProgressBar(key, v.Title, blob.size);
     await refreshOfflineIndex();
     showToast(`تم حفظ الفيديو "${v.Title}" للتشغيل أوفلاين (${formatBytesSize(blob.size)})!`, 'success');
   } catch (err) {
     if (controller.signal.aborted) return;
-    hideLoader();
+    hideDownloadProgressBar();
     showToast('تعذر حفظ الفيديو أوفلاين: ' + err.message, 'error');
   }
 }
@@ -6166,4 +6216,133 @@ async function testDriveApiKeyConnection() {
     hideLoader();
     showToast('فشل الاتصال بـ Google Drive API: ' + err.message, 'error');
   }
+}
+
+
+/* ============================================================================
+ * محرك شريط تقدم التحميل الحي بالنسبة المئوية (%) — ويب + آيفون + أندرويد (v6.4)
+ * ============================================================================ */
+let _dlHideTimer = null;
+
+function sanitizeDomKey(key) {
+  return String(key || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function renderInlineDownloadBarHtml(key) {
+  const active = APP_STATE.activeDownloadProgress;
+  const domId = 'dl-inline-' + sanitizeDomKey(key);
+  if (!active || active.key !== key) {
+    return `<div id="${domId}" class="item-inline-progress hidden"></div>`;
+  }
+  const hasPct = active.pct >= 0;
+  const pctLabel = hasPct ? `${active.pct}%` : 'جاري التحميل...';
+  const sizeStr = active.totalBytes > 0
+    ? `${formatBytesSize(active.receivedBytes)} / ${formatBytesSize(active.totalBytes)}`
+    : (active.receivedBytes > 0 ? formatBytesSize(active.receivedBytes) : '');
+  return `
+    <div id="${domId}" class="item-inline-progress">
+      <div class="item-inline-prog-head">
+        <span><i class="fa-solid fa-cloud-arrow-down"></i> ${escapeHtml(active.statusText || 'جاري التحميل...')} ${sizeStr ? '(' + sizeStr + ')' : ''}</span>
+        <span>${pctLabel}</span>
+      </div>
+      <div class="item-inline-prog-track">
+        <div class="item-inline-prog-fill ${hasPct ? '' : 'indeterminate'}" style="width:${hasPct ? active.pct : 35}%"></div>
+      </div>
+    </div>`;
+}
+
+function updateDownloadProgressBar(key, title, pct, receivedBytes = 0, totalBytes = 0, statusText = 'جاري التحميل...', mode = 'web') {
+  if (_dlHideTimer) {
+    clearTimeout(_dlHideTimer);
+    _dlHideTimer = null;
+  }
+
+  const prevKey = APP_STATE.activeDownloadKey;
+  if (prevKey && prevKey !== key) {
+    const oldInline = document.getElementById('dl-inline-' + sanitizeDomKey(prevKey));
+    if (oldInline) oldInline.classList.add('hidden');
+  }
+
+  const cleanPct = (typeof pct === 'number' && !isNaN(pct) && pct >= 0) ? Math.min(100, Math.round(pct)) : -1;
+  APP_STATE.activeDownloadKey = key;
+  APP_STATE.activeDownloadMode = mode;
+  APP_STATE.activeDownloadProgress = { key, title, pct: cleanPct, receivedBytes, totalBytes, statusText };
+
+  const card = document.getElementById('downloadProgressCard');
+  const titleEl = document.getElementById('dlProgTitle');
+  const statusEl = document.getElementById('dlProgStatus');
+  const pctEl = document.getElementById('dlProgPct');
+  const fillEl = document.getElementById('dlProgFill');
+  const sizeEl = document.getElementById('dlProgSizeText');
+  const cancelBtn = document.getElementById('dlProgCancelBtn');
+
+  if (titleEl) titleEl.textContent = title || 'جاري التحميل...';
+  if (statusEl) statusEl.textContent = statusText || 'جاري التحميل...';
+  if (pctEl) pctEl.textContent = cleanPct >= 0 ? `${cleanPct}%` : '...';
+  if (fillEl) {
+    fillEl.classList.remove('is-done');
+    fillEl.classList.toggle('indeterminate', cleanPct < 0);
+    if (cleanPct >= 0) fillEl.style.width = cleanPct + '%';
+  }
+  if (sizeEl) {
+    if (totalBytes > 0) {
+      sizeEl.textContent = `${formatBytesSize(receivedBytes)} / ${formatBytesSize(totalBytes)}`;
+    } else if (receivedBytes > 0) {
+      sizeEl.textContent = `تم تحميل ${formatBytesSize(receivedBytes)}`;
+    } else {
+      sizeEl.textContent = 'جاري الاتصال بالخادم...';
+    }
+  }
+  if (cancelBtn) {
+    cancelBtn.classList.toggle('hidden', mode === 'android-update');
+  }
+  if (card) card.classList.remove('hidden');
+
+  // تحديث الشريط المصغّر المدمج داخل بطاقة الفيديو/الملف مباشرة
+  const inlineBox = document.getElementById('dl-inline-' + sanitizeDomKey(key));
+  if (inlineBox) {
+    const sizeStr = totalBytes > 0
+      ? `${formatBytesSize(receivedBytes)} / ${formatBytesSize(totalBytes)}`
+      : (receivedBytes > 0 ? formatBytesSize(receivedBytes) : '');
+    inlineBox.classList.remove('hidden');
+    inlineBox.innerHTML = `
+      <div class="item-inline-prog-head">
+        <span><i class="fa-solid fa-cloud-arrow-down"></i> ${escapeHtml(statusText || 'جاري التحميل...')} ${sizeStr ? '(' + sizeStr + ')' : ''}</span>
+        <span>${cleanPct >= 0 ? cleanPct + '%' : '...'}</span>
+      </div>
+      <div class="item-inline-prog-track">
+        <div class="item-inline-prog-fill ${cleanPct >= 0 ? '' : 'indeterminate'}" style="width:${cleanPct >= 0 ? cleanPct : 35}%"></div>
+      </div>`;
+  }
+}
+
+function completeDownloadProgressBar(key, title, sizeBytes = 0) {
+  updateDownloadProgressBar(key, title, 100, sizeBytes, sizeBytes, 'اكتمل التحميل والحفظ بنجاح ✓', APP_STATE.activeDownloadMode || 'web');
+  const fillEl = document.getElementById('dlProgFill');
+  if (fillEl) {
+    fillEl.classList.remove('indeterminate');
+    fillEl.classList.add('is-done');
+    fillEl.style.width = '100%';
+  }
+  _dlHideTimer = setTimeout(() => {
+    hideDownloadProgressBar();
+  }, 1800);
+}
+
+function hideDownloadProgressBar() {
+  if (_dlHideTimer) {
+    clearTimeout(_dlHideTimer);
+    _dlHideTimer = null;
+  }
+  const prevKey = APP_STATE.activeDownloadKey;
+  if (prevKey) {
+    const inlineBox = document.getElementById('dl-inline-' + sanitizeDomKey(prevKey));
+    if (inlineBox) inlineBox.classList.add('hidden');
+  }
+  APP_STATE.activeDownloadKey = null;
+  APP_STATE.activeDownloadMode = null;
+  APP_STATE.activeDownloadProgress = null;
+  APP_STATE.activeDownloadAbort = null;
+  const card = document.getElementById('downloadProgressCard');
+  if (card) card.classList.add('hidden');
 }
