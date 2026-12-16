@@ -204,6 +204,12 @@
             <span class="support-label">الدعم الفني</span>
           </a>
 
+          <!-- زر مكتبتي أوفلاين (PDF والفيديوهات المحفوظة على الجهاز) -->
+          <button class="icon-btn notif-trigger-btn" id="offlineLibTopBtn" title="مكتبتي أوفلاين (الملفات والفيديوهات المحفوظة)" onclick="openOfflineLibraryModal()">
+            <i class="fa-solid fa-cloud-arrow-down"></i>
+            <span id="offlineSavedBadge" class="notif-dot-badge offline-badge hidden">0</span>
+          </button>
+
           <!-- زر سجل الإشعارات المحفوظة -->
           <button class="icon-btn notif-trigger-btn" id="notificationsBtn" title="سجل الإشعارات المرسلة" onclick="openNotificationsModal()">
             <i class="fa-regular fa-bell"></i>
@@ -253,6 +259,10 @@
                 <i class="fa-solid fa-list-check"></i>
                 <span>تعديل المواد المسجلة</span>
               </button>
+              <button class="dropdown-item" onclick="openOfflineLibraryModal(); document.getElementById('userDropdown').classList.add('hidden');">
+                <i class="fa-solid fa-cloud-arrow-down"></i>
+                <span>مكتبتي أوفلاين (بدون إنترنت)</span>
+              </button>
               <button class="dropdown-item" onclick="openNotificationsModal(); document.getElementById('userDropdown').classList.add('hidden');">
                 <i class="fa-regular fa-bell"></i>
                 <span>سجل الإشعارات المرسلة</span>
@@ -273,6 +283,19 @@
 
       <!-- حاوية الصفحات -->
       <main class="content-area">
+        <!-- شريط وضع عدم الاتصال (يظهر تلقائياً عند انقطاع الإنترنت) -->
+        <div id="offlineStatusBanner" class="offline-status-banner hidden">
+          <div class="offline-banner-left">
+            <i class="fa-solid fa-wifi"></i>
+            <div>
+              <strong>أنت الآن في وضع عدم الاتصال (أوفلاين)</strong>
+              <span>يمكنك تصفح جدولك المحفوظ وفتح ملفات PDF والفيديوهات المحفوظة على جهازك بدون إنترنت.</span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="openOfflineLibraryModal()">
+            <i class="fa-solid fa-folder-open"></i> فتح مكتبتي أوفلاين
+          </button>
+        </div>
 
         <!-- ================================================ -->
         <!-- 1. الصفحة الرئيسية (هادئة ومنظمة مع قائمة موحّدة للتنبيهات والأقرب والتقارير) -->
@@ -889,8 +912,13 @@
                   <input type="text" id="vidTitle" required placeholder="مثال: شرح المحاضرة الأولى كامل">
                 </div>
                 <div class="form-group full-width">
-                  <label>رابط الفيديو *</label>
-                  <input type="url" id="vidUrl" required placeholder="https://www.youtube.com/watch?v=...">
+                  <label>رابط الفيديو (يوتيوب أو Google Drive أو MP4 مباشر) *</label>
+                  <input type="url" id="vidUrl" required placeholder="https://www.youtube.com/watch?v=... أو رابط Drive / MP4">
+                </div>
+                <div class="form-group full-width">
+                  <label>رابط التشغيل أوفلاين — MP4 مباشر أو Google Drive (اختياري)</label>
+                  <input type="url" id="vidOfflineUrl" placeholder="https://drive.google.com/file/d/... أو https://.../lecture.mp4">
+                  <small class="help-text">روابط يوتيوب لا تسمح للمتصفحات بحفظها أوفلاين؛ ضع هنا رابط MP4 مباشر أو ملف فيديو على Google Drive لتفعيل زر <strong>«حفظ أوفلاين»</strong> على الآيفون والمتصفح والأندرويد.</small>
                 </div>
                 <div class="form-actions full-width">
                   <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> حفظ الفيديو</button>
@@ -1019,6 +1047,22 @@
                   <label>نص الرسالة *</label>
                   <input type="text" id="notifBody" required placeholder="مثال: تم تأجيل سكشن الدوائر للساعة 12 ظهراً بمدرج 2">
                 </div>
+                <div class="form-group">
+                  <label for="notifExpiryMode">وقت انتهاء التنبيه (يختفي تلقائياً بعد انتهائه)</label>
+                  <select id="notifExpiryMode" onchange="onNotifExpiryModeChange()">
+                    <option value="24">بعد 24 ساعة (يوم واحد)</option>
+                    <option value="6">بعد 6 ساعات</option>
+                    <option value="12">بعد 12 ساعة</option>
+                    <option value="48">بعد 48 ساعة (يومان)</option>
+                    <option value="168">بعد أسبوع (7 أيام)</option>
+                    <option value="custom">تحديد تاريخ ووقت انتهاء مخصص</option>
+                    <option value="never">دائم (لا يختفي تلقائياً)</option>
+                  </select>
+                </div>
+                <div class="form-group hidden" id="notifCustomExpiryGroup">
+                  <label for="notifCustomExpiry">تاريخ ووقت الانتهاء الدقيق *</label>
+                  <input type="datetime-local" id="notifCustomExpiry">
+                </div>
                 <div class="form-actions full-width">
                   <button type="submit" class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i> بث الإشعار الآن</button>
                 </div>
@@ -1038,6 +1082,7 @@
                       <th>العنوان</th>
                       <th>التفاصيل</th>
                       <th>التاريخ</th>
+                      <th>انتهاء الصلاحية</th>
                       <th>حذف</th>
                     </tr>
                   </thead>
@@ -1523,6 +1568,44 @@
     </div>
   </div>
 
+
+  <!-- ======================================================== -->
+  <!-- نافذة مكتبتي أوفلاين (ملفات PDF والفيديوهات المحفوظة على الجهاز) -->
+  <!-- ======================================================== -->
+  <div id="offlineLibraryModal" class="modal-overlay hidden" onclick="closeOfflineLibraryModal()">
+    <div class="modal-container modal-lg" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <div>
+          <h4><i class="fa-solid fa-cloud-arrow-down" style="color:var(--success)"></i> مكتبتي أوفلاين (بدون إنترنت)</h4>
+          <small class="modal-subtitle" id="offlineLibraryStatsText">الملفات والفيديوهات المحفوظة على جهازك تعمل في أي وقت بدون إنترنت</small>
+        </div>
+        <button class="icon-btn" onclick="closeOfflineLibraryModal()" title="إغلاق"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="notif-modal-filters" style="justify-content:space-between;align-items:center;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="notif-filter-chip active" data-offfilter="all" onclick="setOfflineFilter('all')">الكل</button>
+          <button type="button" class="notif-filter-chip" data-offfilter="File" onclick="setOfflineFilter('File')">ملفات PDF</button>
+          <button type="button" class="notif-filter-chip" data-offfilter="Video" onclick="setOfflineFilter('Video')">الفيديوهات</button>
+        </div>
+        <div>
+          <input type="file" id="offlineLocalImportInput" accept="application/pdf,video/mp4,video/webm,video/quicktime" class="hidden" onchange="handleImportLocalOfflineFile(event)">
+          <button type="button" class="btn btn-outline btn-xs" onclick="document.getElementById('offlineLocalImportInput').click()" title="أضف ملف PDF أو فيديو من جهازك للرجوع إليه أوفلاين">
+            <i class="fa-solid fa-file-import"></i> استيراد من جهازك
+          </button>
+        </div>
+      </div>
+      <div class="modal-form-body notif-list-body" id="offlineLibraryList"></div>
+      <div class="modal-footer-bar">
+        <span id="offlineStorageUsageLabel" class="notif-count-footer">المساحة المستخدمة: 0 MB</span>
+        <button type="button" class="btn btn-danger btn-xs" onclick="clearAllOfflineMedia()">
+          <i class="fa-regular fa-trash-can"></i> تفريغ الذاكرة أوفلاين
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- مكتبة PDF.js لعرض ملفات PDF أوفلاين بسلاسة على الآيفون والأندرويد والمتصفح -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <!-- مكتبات Firebase Realtime Database للدردشة الفورية -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>

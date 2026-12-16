@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbweDiY7uinVooKWMujU-5MoOqJy8ZK06cxNHZ28LGw0mZd-AQDmVKY084gPZBWPSliU/exec';
-const CACHE_STORAGE_KEY = 'epse_app_cache_v6_1';
+const CACHE_STORAGE_KEY = 'epse_app_cache_v6_2';
 const SOUND_PREF_KEY = 'epse_sound_enabled_v6';
 const CHAT_SEEN_KEY = 'epse_chat_seen_v6';
 const MANUAL_FIREBASE_CONFIG = null; // اختياري: يمكنك ضبط إعدادات Firebase مباشرة من لوحة الأدمن
@@ -51,7 +51,13 @@ const APP_STATE = {
   onboardingCheckedThisLoad: false,
   selectedSubjectId: null,
   selectedAlarmEvent: null,
-  countdownInterval: null
+  countdownInterval: null,
+  expiryWatcherInterval: null,
+  offlineFilter: 'all',
+  offlineIndex: {},
+  activeMediaObjectUrl: null,
+  offlinePdfDoc: null,
+  offlinePdfScale: 1.35
 };
 
 const ASSESSMENT_TYPES = ['كويز', 'ميدترم', 'فاينل', 'تسليم تقرير'];
@@ -88,6 +94,8 @@ document.addEventListener('DOMContentLoaded', () => {
   initTheme();
   initSoundEngine();
   renderRegulationRefTable();
+  initOfflineEngine();
+  startLiveExpiryWatcher();
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
@@ -497,7 +505,7 @@ function getEventsListForCapture(source) {
       : APP_STATE.events;
     return base
       .map(ev => ({ ...ev, _dt: parseEventDateTime(ev.Date, ev.Time) }))
-      .filter(ev => ev._dt.getTime() >= now - 3600000)
+      .filter(ev => ev._dt.getTime() > now)
       .sort((a, b) => a._dt - b._dt);
   }
   if (source === 'schedule') {
@@ -509,7 +517,7 @@ function getEventsListForCapture(source) {
       .filter(ev => {
         if (subFilter !== 'ALL' && ev.SubjectID !== subFilter) return false;
         if (typeFilter !== 'ALL' && ev.Type !== typeFilter) return false;
-        if (!showPast && ev._dt.getTime() < now - 3600000) return false;
+        if (!showPast && ev._dt.getTime() <= now) return false;
         return true;
       })
       .sort((a, b) => a._dt - b._dt);
@@ -637,9 +645,20 @@ function getLastSeenNotifTime() {
   return Number(localStorage.getItem(NOTIF_SEEN_KEY) || 0);
 }
 
+function isNotificationExpired(n, nowMs = Date.now()) {
+  if (!n) return true;
+  const exp = Number(n.ExpiresAtMs || 0);
+  return exp > 0 && nowMs >= exp;
+}
+
+function getActiveNotifications(nowMs = Date.now()) {
+  return (APP_STATE.notifications || []).filter(n => !isNotificationExpired(n, nowMs));
+}
+
 function updateNotificationsBadge() {
   const lastSeen = getLastSeenNotifTime();
-  const unread = (APP_STATE.notifications || []).filter(n => Number(n.Timestamp || 0) > lastSeen).length;
+  const active = getActiveNotifications();
+  const unread = active.filter(n => Number(n.Timestamp || 0) > lastSeen).length;
   const badge = document.getElementById('notifUnreadBadge');
   if (!badge) return;
   badge.textContent = unread > 99 ? '99+' : String(unread);
@@ -665,7 +684,7 @@ function setNotifFilter(filterType) {
 }
 
 function markAllNotificationsRead(silent = false) {
-  const newest = (APP_STATE.notifications || []).reduce((max, n) => Math.max(max, Number(n.Timestamp || 0)), Date.now());
+  const newest = getActiveNotifications().reduce((max, n) => Math.max(max, Number(n.Timestamp || 0)), Date.now());
   localStorage.setItem(NOTIF_SEEN_KEY, String(newest));
   updateNotificationsBadge();
   if (!silent) {
@@ -693,7 +712,8 @@ function renderNotificationsModalList() {
   const lastSeen = getLastSeenNotifTime();
   const filter = APP_STATE.notifFilter || 'all';
 
-  const list = (APP_STATE.notifications || []).filter(n => {
+  const nowMs = Date.now();
+  const list = getActiveNotifications(nowMs).filter(n => {
     if (filter === 'all') return true;
     if (filter === 'announcement') return n.Type === 'announcement';
     if (filter === 'event') return n.Type === 'event';
@@ -701,16 +721,20 @@ function renderNotificationsModalList() {
     return true;
   });
 
-  if (countEl) countEl.textContent = `${list.length} إشعار محفوظ`;
+  if (countEl) countEl.textContent = `${list.length} إشعار سارٍ`;
 
   if (!list.length) {
-    box.innerHTML = '<div class="empty-state"><i class="fa-regular fa-bell-slash"></i><p>لا توجد إشعارات محفوظة في هذا القسم حتى الآن.</p></div>';
+    box.innerHTML = '<div class="empty-state"><i class="fa-regular fa-bell-slash"></i><p>لا توجد إشعارات سارية حالياً في هذا القسم.</p></div>';
     return;
   }
 
   box.innerHTML = list.map(n => {
     const isUnread = Number(n.Timestamp || 0) > lastSeen;
     const target = n.TargetPage || 'home';
+    const expMs = Number(n.ExpiresAtMs || 0);
+    const expHtml = expMs > nowMs
+      ? `<span class="notif-expiry-tag"><i class="fa-regular fa-hourglass-half"></i> ينتهي خلال ${escapeHtml(formatRemainingArabic(expMs - nowMs))}</span>`
+      : '';
     return `
       <div class="notif-item-card type-${escapeHtml(n.Type || 'update')} ${isUnread ? 'unread' : ''}"
            onclick="closeNotificationsModal(); navigateTo('${escapeJsArg(target)}');">
@@ -721,6 +745,7 @@ function renderNotificationsModalList() {
             <time>${escapeHtml(n.CreatedAt || '')}</time>
           </div>
           <p>${escapeHtml(n.Body)}</p>
+          ${expHtml}
         </div>
       </div>`;
   }).join('');
@@ -1328,7 +1353,7 @@ function renderPortalMySchedule() {
   const now = Date.now();
   const upcoming = baseEvents
     .map(ev => ({ ...ev, _dt: parseEventDateTime(ev.Date, ev.Time) }))
-    .filter(ev => ev._dt.getTime() >= now - 3600000)
+    .filter(ev => ev._dt.getTime() > now)
     .sort((a, b) => a._dt - b._dt);
 
   document.getElementById('portalMyScheduleTable').innerHTML = renderEventsTableHtml(upcoming, {
@@ -1751,7 +1776,7 @@ function getSortedUpcomingEvents(respectSelection = true) {
   const source = respectSelection ? getVisibleEventsForUser(false) : APP_STATE.events;
   return source
     .map(ev => ({ ...ev, _dt: parseEventDateTime(ev.Date, ev.Time) }))
-    .filter(ev => ev._dt.getTime() >= now - 3600000)
+    .filter(ev => ev._dt.getTime() > now)
     .sort((a, b) => a._dt - b._dt);
 }
 
@@ -1879,6 +1904,13 @@ function startCountdown(nextEvent) {
     if (diff <= 0) {
       ['cdDays', 'cdHours', 'cdMinutes', 'cdSeconds'].forEach(id => document.getElementById(id).textContent = '00');
       clearInterval(APP_STATE.countdownInterval);
+      setTimeout(() => {
+        if (APP_STATE.user) {
+          renderHomePage();
+          renderSchedulePage();
+          renderPortalMySchedule();
+        }
+      }, 1200);
       return;
     }
     document.getElementById('cdDays').textContent = String(Math.floor(diff / 86400000)).padStart(2, '0');
@@ -1903,7 +1935,7 @@ function renderSchedulePage() {
     .filter(ev => {
       if (subFilter !== 'ALL' && ev.SubjectID !== subFilter) return false;
       if (typeFilter !== 'ALL' && ev.Type !== typeFilter) return false;
-      if (!showPast && ev._dt.getTime() < now - 3600000) return false;
+      if (!showPast && ev._dt.getTime() <= now) return false;
       return true;
     })
     .sort((a, b) => a._dt - b._dt);
@@ -2101,12 +2133,26 @@ function renderSubjectDetail(subjectId) {
             <div class="resource-item ${checked ? 'completed' : ''}">
               <label class="resource-left">
                 <input type="checkbox" class="resource-checkbox" ${checked ? 'checked' : ''} onchange="toggleItemProgress('File', '${f.ID}', this.checked)">
-                <span class="resource-title"><i class="fa-solid fa-file-pdf" style="color:#b83b3b"></i> ${escapeHtml(f.Title)}</span>
+                <span class="resource-title">
+                  <i class="fa-solid fa-file-pdf" style="color:#b83b3b"></i> ${escapeHtml(f.Title)}
+                  ${isOfflineItemSaved('File', f.ID) ? `<span class="offline-saved-pill"><i class="fa-solid fa-circle-check"></i> محفوظ أوفلاين</span>` : ''}
+                </span>
               </label>
               <div class="resource-actions">
-                <button class="btn btn-outline btn-sm" onclick="openPdfPreview('${escapeJsArg(f.Title)}', '${escapeJsArg(f.DriveFileID)}', '${escapeJsArg(f.DriveUrl)}')">
-                  <i class="fa-regular fa-eye"></i> معاينة
-                </button>
+                ${isOfflineItemSaved('File', f.ID)
+                  ? `<button class="btn btn-success btn-sm" onclick="openOfflineMediaItem('File', '${f.ID}')">
+                       <i class="fa-solid fa-book-open"></i> فتح أوفلاين
+                     </button>
+                     <button class="btn btn-outline btn-sm" onclick="removeOfflineMediaItem('File', '${f.ID}')" title="حذف النسخة المحفوظة من الجهاز">
+                       <i class="fa-regular fa-trash-can"></i>
+                     </button>`
+                  : `<button class="btn btn-outline btn-sm" onclick="savePdfForOffline('${f.ID}')">
+                       <i class="fa-solid fa-cloud-arrow-down"></i> حفظ أوفلاين
+                     </button>
+                     <button class="btn btn-outline btn-sm" onclick="openPdfPreview('${escapeJsArg(f.Title)}', '${escapeJsArg(f.DriveFileID)}', '${escapeJsArg(f.DriveUrl)}', '${f.ID}')">
+                       <i class="fa-regular fa-eye"></i> معاينة
+                     </button>`
+                }
                 <button class="btn btn-primary btn-sm" onclick="downloadStudyFile('${escapeJsArg(dlUrl)}', '${escapeJsArg(sub.Name)}', '${escapeJsArg(cat)}', '${escapeJsArg(f.Title)}')">
                   <i class="fa-solid fa-download"></i> تحميل
                 </button>
@@ -2133,11 +2179,31 @@ function renderSubjectDetail(subjectId) {
             <div class="resource-item ${checked ? 'completed' : ''}">
               <label class="resource-left">
                 <input type="checkbox" class="resource-checkbox" ${checked ? 'checked' : ''} onchange="toggleItemProgress('Video', '${v.ID}', this.checked)">
-                <span class="resource-title"><i class="fa-solid fa-circle-play" style="color:var(--primary)"></i> ${escapeHtml(v.Title)}</span>
+                <span class="resource-title">
+                  <i class="fa-solid fa-circle-play" style="color:var(--primary)"></i> ${escapeHtml(v.Title)}
+                  ${isOfflineItemSaved('Video', v.ID)
+                    ? `<span class="offline-saved-pill"><i class="fa-solid fa-circle-check"></i> محفوظ أوفلاين</span>`
+                    : (!getVideoOfflineSourceUrl(v) && (ytId || listId) ? `<span class="offline-yt-hint"><i class="fa-brands fa-youtube"></i> يوتيوب (أونلاين)</span>` : '')
+                  }
+                </span>
               </label>
               <div class="resource-actions">
+                ${isOfflineItemSaved('Video', v.ID)
+                  ? `<button class="btn btn-success btn-sm" onclick="openOfflineMediaItem('Video', '${v.ID}')">
+                       <i class="fa-solid fa-play"></i> تشغيل أوفلاين
+                     </button>
+                     <button class="btn btn-outline btn-sm" onclick="removeOfflineMediaItem('Video', '${v.ID}')" title="حذف النسخة المحفوظة من الجهاز">
+                       <i class="fa-regular fa-trash-can"></i>
+                     </button>`
+                  : (getVideoOfflineSourceUrl(v)
+                    ? `<button class="btn btn-outline btn-sm" onclick="saveVideoForOffline('${v.ID}')">
+                         <i class="fa-solid fa-cloud-arrow-down"></i> حفظ أوفلاين
+                       </button>`
+                    : '')
+                }
                 ${listId ? `<button class="btn btn-yt btn-sm" onclick="openYoutubePlaylistModal('${escapeJsArg(v.Title)}', '${escapeJsArg(listId)}', '${escapeJsArg(v.VideoUrl)}')"><i class="fa-solid fa-play"></i> تشغيل البلاي ليست</button>` : ''}
                 ${!listId && ytId ? `<button class="btn btn-primary btn-sm" onclick="openYoutubeModal('${escapeJsArg(v.Title)}', '${escapeJsArg(ytId)}', '${escapeJsArg(v.VideoUrl)}')"><i class="fa-solid fa-play"></i> تشغيل هنا</button>` : ''}
+                ${!listId && !ytId && getVideoOfflineSourceUrl(v) && !isOfflineItemSaved('Video', v.ID) ? `<button class="btn btn-primary btn-sm" onclick="openDirectVideoStream('${escapeJsArg(v.Title)}', '${escapeJsArg(getVideoOfflineSourceUrl(v))}')"><i class="fa-solid fa-play"></i> تشغيل</button>` : ''}
                 <a href="${escapeHtml(v.VideoUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
                   <i class="fa-solid fa-up-right-from-square"></i> فتح الرابط
                 </a>
@@ -2203,10 +2269,18 @@ function extractYoutubePlaylistId(url) {
   return m ? m[1] : '';
 }
 
-function openPdfPreview(title, driveFileId, driveUrl) {
+function openPdfPreview(title, driveFileId, driveUrl, fileId = '') {
+  if (fileId && isOfflineItemSaved('File', fileId)) {
+    return openOfflineMediaItem('File', fileId);
+  }
+  if (!navigator.onLine) {
+    return showToast('أنت غير متصل بالإنترنت. افتح الملفات المحفوظة من "مكتبتي أوفلاين".', 'error');
+  }
   const previewUrl = driveFileId ? `https://drive.google.com/file/d/${driveFileId}/preview` : driveUrl;
   document.getElementById('mediaModalTitle').textContent = title;
-  document.getElementById('mediaExternalLink').href = driveUrl || previewUrl;
+  const extLink = document.getElementById('mediaExternalLink');
+  extLink.href = driveUrl || previewUrl;
+  extLink.classList.remove('hidden');
   document.getElementById('mediaModalBody').innerHTML = `<iframe src="${previewUrl}" allow="autoplay"></iframe>`;
   document.getElementById('mediaModal').classList.remove('hidden');
 }
@@ -2228,6 +2302,11 @@ function openYoutubePlaylistModal(title, listId, originalUrl) {
 function closeMediaModal() {
   document.getElementById('mediaModal').classList.add('hidden');
   document.getElementById('mediaModalBody').innerHTML = '';
+  if (APP_STATE.activeMediaObjectUrl) {
+    try { URL.revokeObjectURL(APP_STATE.activeMediaObjectUrl); } catch (e) {}
+    APP_STATE.activeMediaObjectUrl = null;
+  }
+  APP_STATE.offlinePdfDoc = null;
 }
 
 /* ============================================================================
@@ -2366,15 +2445,26 @@ function renderAdminTables() {
     if (notifCountPill) notifCountPill.textContent = `${APP_STATE.notifications.length} إشعار`;
     const notifTbody = document.getElementById('adminNotificationsTbody');
     if (notifTbody) {
-      notifTbody.innerHTML = APP_STATE.notifications.map(n => `
-        <tr>
+      const nowMs = Date.now();
+      notifTbody.innerHTML = APP_STATE.notifications.map(n => {
+        const expMs = Number(n.ExpiresAtMs || 0);
+        let expBadge = '<span class="code-pill">دائم</span>';
+        if (expMs > 0) {
+          expBadge = expMs <= nowMs
+            ? `<span class="code-pill red">منتهي ومخفي (${escapeHtml(n.ExpiresAt || '')})</span>`
+            : `<span class="code-pill green">سارٍ حتى ${escapeHtml(n.ExpiresAt || '')}</span>`;
+        }
+        return `
+        <tr style="${expMs > 0 && expMs <= nowMs ? 'opacity:0.58;' : ''}">
           <td><strong>${escapeHtml(n.Title)}</strong></td>
           <td>${escapeHtml(n.Body)}</td>
           <td style="white-space:nowrap;font-size:0.78rem;color:var(--text-muted);">${escapeHtml(n.CreatedAt || '')}</td>
+          <td style="white-space:nowrap;">${expBadge}</td>
           <td>
             <button class="btn btn-danger btn-xs" onclick="deleteNotification('${n.ID}')">حذف</button>
           </td>
-        </tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">لا توجد إشعارات محفوظة بعد.</td></tr>';
+        </tr>`;
+      }).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);">لا توجد إشعارات محفوظة بعد.</td></tr>';
     }
 
     const statusLabels = { Active: 'مُفعّل', Pending: 'قيد المراجعة', Disabled: 'موقوف' };
@@ -2664,7 +2754,8 @@ async function handleSaveVideo(e) {
       subjectId: document.getElementById('vidSubjectId').value,
       category: document.getElementById('vidCategory').value,
       title: document.getElementById('vidTitle').value,
-      videoUrl: document.getElementById('vidUrl').value
+      videoUrl: document.getElementById('vidUrl').value,
+      offlineUrl: (document.getElementById('vidOfflineUrl')?.value || '').trim()
     });
     hideLoader();
     showToast(res.message, res.success ? 'success' : 'error');
@@ -2680,6 +2771,7 @@ function editVideo(id) {
   document.getElementById('vidCategory').value = v.Category;
   document.getElementById('vidTitle').value = v.Title;
   document.getElementById('vidUrl').value = v.VideoUrl;
+  if (document.getElementById('vidOfflineUrl')) document.getElementById('vidOfflineUrl').value = v.OfflineUrl || '';
   document.getElementById('videoFormTitle').innerHTML = '<i class="fa-solid fa-pen"></i> تعديل الفيديو';
   document.getElementById('cancelVidEditBtn').classList.remove('hidden');
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2805,18 +2897,40 @@ async function deleteSoftware(id) {
   } catch (err) { hideLoader(); showToast(err.message, 'error'); }
 }
 
+function onNotifExpiryModeChange() {
+  const mode = document.getElementById('notifExpiryMode')?.value || '24';
+  const grp = document.getElementById('notifCustomExpiryGroup');
+  if (grp) grp.classList.toggle('hidden', mode !== 'custom');
+}
+
 async function handleSendCustomNotif(e) {
   e.preventDefault();
+  const mode = document.getElementById('notifExpiryMode')?.value || '24';
+  let expiresAtMs = 0;
+  if (mode === 'custom') {
+    const val = document.getElementById('notifCustomExpiry')?.value;
+    if (!val) return showToast('يرجى تحديد تاريخ ووقت انتهاء التنبيه.', 'error');
+    expiresAtMs = new Date(val).getTime();
+    if (isNaN(expiresAtMs) || expiresAtMs <= Date.now()) {
+      return showToast('يرجى اختيار وقت انتهاء في المستقبل.', 'error');
+    }
+  } else if (mode !== 'never') {
+    const hrs = Number(mode);
+    if (hrs > 0) expiresAtMs = Date.now() + Math.round(hrs * 3600 * 1000);
+  }
+
   showLoader('جاري إرسال الإشعار لجميع الطلاب...');
   try {
     const res = await callApi('sendNotification', {
       title: document.getElementById('notifTitle').value,
-      body: document.getElementById('notifBody').value
+      body: document.getElementById('notifBody').value,
+      expiresAtMs: expiresAtMs
     });
     hideLoader();
     showToast(res.message, res.success ? 'success' : 'error');
     if (res.success) {
       document.getElementById('adminNotifForm').reset();
+      onNotifExpiryModeChange();
       loadAppData(false);
     }
   } catch (err) { hideLoader(); showToast(err.message, 'error'); }
@@ -5160,4 +5274,672 @@ function cycleVoicePlaybackSpeed() {
   document.querySelectorAll('.voice-speed-btn').forEach(btn => {
     btn.textContent = `${CHAT_STATE.audioSpeed}x`;
   });
+}
+
+
+/* ============================================================================
+ * المراقب الحي لانتهاء التنبيهات والمواعيد (يُخفي أي تنبيه فور انتهاء وقته — v6.2)
+ * ============================================================================ */
+function startLiveExpiryWatcher() {
+  if (APP_STATE.expiryWatcherInterval) clearInterval(APP_STATE.expiryWatcherInterval);
+  APP_STATE.expiryWatcherInterval = setInterval(() => {
+    if (!APP_STATE.user) return;
+    updateNotificationsBadge();
+    const modal = document.getElementById('notificationsModal');
+    if (modal && !modal.classList.contains('hidden')) {
+      renderNotificationsModalList();
+    }
+    if (APP_STATE.currentPage === 'home') {
+      renderHomePage();
+    } else if (APP_STATE.currentPage === 'schedule') {
+      renderSchedulePage();
+    } else if (APP_STATE.currentPage === 'portal') {
+      renderPortalMySchedule();
+    }
+  }, 30000);
+}
+
+/* ============================================================================
+ * محرك العمل أوفلاين (IndexedDB + PDF.js + HTML5 Video + جسر الأندرويد — v6.2)
+ * يعمل بسلاسة على الآيفون (Safari / PWA)، المتصفحات، وتطبيق الأندرويد
+ * ============================================================================ */
+const OFFLINE_DB_NAME = 'epse_offline_library_v1';
+const OFFLINE_STORE = 'items';
+let _offlineDbPromise = null;
+
+function openOfflineDB() {
+  if (_offlineDbPromise) return _offlineDbPromise;
+  _offlineDbPromise = new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      return reject(new Error('المتصفح لا يدعم التخزين أوفلاين (IndexedDB).'));
+    }
+    const req = indexedDB.open(OFFLINE_DB_NAME, 1);
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(OFFLINE_STORE)) {
+        db.createObjectStore(OFFLINE_STORE, { keyPath: 'key' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('تعذر فتح قاعدة بيانات أوفلاين.'));
+  });
+  return _offlineDbPromise;
+}
+
+async function idbPutOfflineItem(record) {
+  const db = await openOfflineDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(OFFLINE_STORE, 'readwrite');
+    tx.objectStore(OFFLINE_STORE).put(record);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error || new Error('فشل الحفظ على ذاكرة الجهاز.'));
+  });
+}
+
+async function idbGetOfflineItem(key) {
+  const db = await openOfflineDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(OFFLINE_STORE, 'readonly');
+    const req = tx.objectStore(OFFLINE_STORE).get(key);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbDeleteOfflineItem(key) {
+  const db = await openOfflineDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(OFFLINE_STORE, 'readwrite');
+    tx.objectStore(OFFLINE_STORE).delete(key);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function idbClearAllOfflineItems() {
+  const db = await openOfflineDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(OFFLINE_STORE, 'readwrite');
+    tx.objectStore(OFFLINE_STORE).clear();
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function idbGetAllOfflineMeta() {
+  const db = await openOfflineDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(OFFLINE_STORE, 'readonly');
+    const store = tx.objectStore(OFFLINE_STORE);
+    const items = [];
+    const cursorReq = store.openCursor();
+    cursorReq.onsuccess = e => {
+      const cursor = e.target.result;
+      if (cursor) {
+        const v = cursor.value;
+        items.push({
+          key: v.key,
+          itemType: v.itemType,
+          itemId: v.itemId,
+          subjectId: v.subjectId || '',
+          subjectName: v.subjectName || '',
+          category: v.category || '',
+          title: v.title || '',
+          mimeType: v.mimeType || '',
+          sizeBytes: Number(v.sizeBytes || 0),
+          savedAt: Number(v.savedAt || 0),
+          storageMode: v.storageMode || 'idb'
+        });
+        cursor.continue();
+      } else {
+        resolve(items);
+      }
+    };
+    cursorReq.onerror = () => reject(cursorReq.error);
+  });
+}
+
+function initOfflineEngine() {
+  if (typeof pdfjsLib !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+  updateOnlineStatusUI();
+  window.addEventListener('online', () => {
+    updateOnlineStatusUI();
+    showToast('عاد الاتصال بالإنترنت، جاري تحديث البيانات...', 'success');
+    if (APP_STATE.token) loadAppData(false);
+  });
+  window.addEventListener('offline', () => {
+    updateOnlineStatusUI();
+    showToast('انقطع الاتصال بالإنترنت — تم تفعيل وضع أوفلاين.', 'info');
+  });
+
+  // Callback من تطبيق الأندرويد عند اكتمال حفظ ملف/فيديو كبير أوفلاين
+  window.onAndroidOfflineSaved = (key, title, sizeBytes) => {
+    refreshOfflineIndex().then(() => {
+      showToast(`تم حفظ "${title}" للتشغيل أوفلاين على الهاتف!`, 'success');
+    });
+  };
+  window.onAndroidOfflineFailed = (key, errMsg) => {
+    showToast(errMsg || 'تعذر حفظ الملف أوفلاين على الهاتف.', 'error');
+  };
+
+  refreshOfflineIndex();
+}
+
+function updateOnlineStatusUI() {
+  const isOffline = !navigator.onLine;
+  const banner = document.getElementById('offlineStatusBanner');
+  if (banner) banner.classList.toggle('hidden', !isOffline);
+  const dot = document.getElementById('syncStatusDot');
+  const txt = document.getElementById('syncStatusText');
+  if (dot && txt) {
+    if (isOffline) {
+      dot.classList.add('syncing');
+      txt.textContent = 'وضع أوفلاين';
+    } else {
+      dot.classList.remove('syncing');
+      txt.textContent = 'متصل ومحدّث';
+    }
+  }
+}
+
+async function refreshOfflineIndex() {
+  const map = {};
+  try {
+    const idbItems = await idbGetAllOfflineMeta();
+    idbItems.forEach(item => { map[item.key] = item; });
+  } catch (e) {}
+
+  // دمج الملفات المحفوظة عبر الذاكرة المحلية لتطبيق الأندرويد (للفيديوهات الكبيرة)
+  if (window.AndroidApp && typeof window.AndroidApp.listOfflineMediaJson === 'function') {
+    try {
+      const raw = window.AndroidApp.listOfflineMediaJson();
+      const arr = JSON.parse(raw || '[]');
+      arr.forEach(item => {
+        if (item && item.key) {
+          map[item.key] = Object.assign({ storageMode: 'android' }, item);
+        }
+      });
+    } catch (e) {}
+  }
+
+  APP_STATE.offlineIndex = map;
+  const count = Object.keys(map).length;
+  const badge = document.getElementById('offlineSavedBadge');
+  if (badge) {
+    badge.textContent = count > 99 ? '99+' : String(count);
+    badge.classList.toggle('hidden', count === 0);
+  }
+
+  if (APP_STATE.currentPage === 'subject-detail' && APP_STATE.selectedSubjectId) {
+    renderSubjectDetail(APP_STATE.selectedSubjectId);
+  }
+  const offModal = document.getElementById('offlineLibraryModal');
+  if (offModal && !offModal.classList.contains('hidden')) {
+    renderOfflineLibraryList();
+  }
+}
+
+function isOfflineItemSaved(itemType, itemId) {
+  return !!APP_STATE.offlineIndex[`${itemType}:${itemId}`];
+}
+
+function getVideoOfflineSourceUrl(v) {
+  if (!v) return '';
+  if (v.OfflineUrl && String(v.OfflineUrl).trim()) return String(v.OfflineUrl).trim();
+  const u = String(v.VideoUrl || '').trim();
+  if (!u) return '';
+  if (extractYoutubeId(u) || extractYoutubePlaylistId(u) || /youtube\.com|youtu\.be/i.test(u)) {
+    return '';
+  }
+  return u;
+}
+
+function base64ToBlob(base64, mimeType) {
+  const bin = atob(base64);
+  const len = bin.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType || 'application/octet-stream' });
+}
+
+function formatBytesSize(bytes) {
+  const b = Number(bytes || 0);
+  if (b < 1024) return b + ' B';
+  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+  return (b / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+function extractDriveIdClient(url) {
+  if (!url) return '';
+  const patterns = [/\/file\/d\/([a-zA-Z0-9_-]+)/, /\/d\/([a-zA-Z0-9_-]+)/, /[?&]id=([a-zA-Z0-9_-]+)/];
+  for (const p of patterns) {
+    const m = String(url).match(p);
+    if (m && m[1]) return m[1];
+  }
+  return '';
+}
+
+async function fetchBlobWithProgress(url, onProgress) {
+  const resp = await fetch(url, { mode: 'cors' });
+  if (!resp.ok) throw new Error('فشل التحميل (HTTP ' + resp.status + ')');
+  const total = Number(resp.headers.get('content-length') || 0);
+  const contentType = resp.headers.get('content-type') || 'application/octet-stream';
+
+  if (resp.body && typeof resp.body.getReader === 'function' && total > 0) {
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let received = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.length;
+      if (onProgress) onProgress(Math.min(100, Math.round((received / total) * 100)), received, total);
+    }
+    return new Blob(chunks, { type: contentType });
+  }
+  return await resp.blob();
+}
+
+/* --- حفظ ملف PDF أوفلاين (ويب + آيفون + أندرويد) --- */
+async function savePdfForOffline(fileId) {
+  if (!navigator.onLine) return showToast('اتصل بالإنترنت أولاً لحفظ الملف أوفلاين.', 'error');
+  const f = APP_STATE.files.find(x => x.ID === fileId);
+  if (!f) return;
+
+  const key = `File:${f.ID}`;
+  const subName = getSubjectName(f.SubjectID);
+  const driveId = f.DriveFileID || extractDriveIdClient(f.DriveUrl);
+
+  showLoader(`جاري حفظ "${f.Title}" للتشغيل أوفلاين...`);
+  try {
+    let blob = null;
+    if (driveId) {
+      const res = await callApi('getFileContent', { fileId: f.ID });
+      if (!res.success) {
+        hideLoader();
+        if (res.tooLarge && window.AndroidApp && typeof window.AndroidApp.downloadOfflineMedia === 'function') {
+          window.AndroidApp.downloadOfflineMedia(key, 'File', f.ID, f.SubjectID, subName, f.Category, f.Title, res.directUrl, 'application/pdf');
+          showToast('الملف كبير — بدأ الحفظ المباشر أوفلاين في ذاكرة الهاتف...', 'info');
+          return;
+        }
+        return showToast(res.message || 'تعذر تحميل الملف.', 'error');
+      }
+      blob = base64ToBlob(res.base64Data, res.mimeType || 'application/pdf');
+    } else if (f.DriveUrl) {
+      try {
+        blob = await fetchBlobWithProgress(f.DriveUrl, pct => {
+          document.getElementById('loaderText').textContent = `جاري حفظ "${f.Title}" أوفلاين (${pct}%)...`;
+        });
+      } catch (corsErr) {
+        hideLoader();
+        if (window.AndroidApp && typeof window.AndroidApp.downloadOfflineMedia === 'function') {
+          window.AndroidApp.downloadOfflineMedia(key, 'File', f.ID, f.SubjectID, subName, f.Category, f.Title, f.DriveUrl, 'application/pdf');
+          showToast('بدأ الحفظ أوفلاين عبر تطبيق الأندرويد...', 'info');
+          return;
+        }
+        return showToast('المصدر الخارجي يمنع الحفظ المباشر من المتصفح. يمكنك تحميله ثم استيراده في "مكتبتي أوفلاين".', 'error');
+      }
+    }
+
+    if (!blob) throw new Error('لم يتم الحصول على بيانات الملف.');
+
+    await idbPutOfflineItem({
+      key,
+      itemType: 'File',
+      itemId: f.ID,
+      subjectId: f.SubjectID,
+      subjectName: subName,
+      category: f.Category || 'ملفات PDF',
+      title: f.Title,
+      mimeType: 'application/pdf',
+      sizeBytes: blob.size,
+      savedAt: Date.now(),
+      storageMode: 'idb',
+      blob
+    });
+
+    hideLoader();
+    await refreshOfflineIndex();
+    showToast(`تم حفظ "${f.Title}" أوفلاين بنجاح (${formatBytesSize(blob.size)})!`, 'success');
+  } catch (err) {
+    hideLoader();
+    showToast('تعذر حفظ الملف أوفلاين: ' + err.message, 'error');
+  }
+}
+
+/* --- حفظ فيديو أوفلاين (MP4 مباشر أو Google Drive — ويب + آيفون + أندرويد) --- */
+async function saveVideoForOffline(videoId) {
+  if (!navigator.onLine) return showToast('اتصل بالإنترنت أولاً لحفظ الفيديو أوفلاين.', 'error');
+  const v = APP_STATE.videos.find(x => x.ID === videoId);
+  if (!v) return;
+
+  const srcUrl = getVideoOfflineSourceUrl(v);
+  if (!srcUrl) {
+    return showToast('روابط يوتيوب لا يمكن حفظها أوفلاين داخل المتصفح. أضف رابط MP4 مباشر أو Google Drive للفيديو من لوحة الأدمن.', 'info');
+  }
+
+  const key = `Video:${v.ID}`;
+  const subName = getSubjectName(v.SubjectID);
+  const driveId = extractDriveIdClient(srcUrl);
+
+  // على تطبيق الأندرويد: نستخدم المحمّل الأصلي مباشرة لدعم الفيديوهات الكبيرة (100MB+) بدون قيود ذاكرة المتصفح!
+  if (window.AndroidApp && typeof window.AndroidApp.downloadOfflineMedia === 'function') {
+    const dlUrl = driveId ? `https://drive.google.com/uc?export=download&id=${driveId}` : srcUrl;
+    window.AndroidApp.downloadOfflineMedia(key, 'Video', v.ID, v.SubjectID, subName, v.Category || 'فيديو', v.Title, dlUrl, 'video/mp4');
+    showToast(`بدأ تحميل "${v.Title}" للتشغيل أوفلاين في ذاكرة الهاتف...`, 'info');
+    return;
+  }
+
+  // على المتصفح والآيفون (Safari / PWA): نحفظ في IndexedDB
+  showLoader(`جاري تحميل "${v.Title}" للتشغيل أوفلاين...`);
+  try {
+    let blob = null;
+    if (driveId) {
+      const res = await callApi('getFileContent', { videoId: v.ID, driveFileId: driveId });
+      if (!res.success) {
+        hideLoader();
+        return showToast(res.message || 'تعذر تحميل الفيديو من Google Drive.', 'error');
+      }
+      blob = base64ToBlob(res.base64Data, res.mimeType || 'video/mp4');
+    } else {
+      blob = await fetchBlobWithProgress(srcUrl, (pct, rec, tot) => {
+        document.getElementById('loaderText').textContent =
+          `جاري تحميل "${v.Title}" أوفلاين: ${pct}% (${formatBytesSize(rec)} / ${formatBytesSize(tot)})`;
+      });
+    }
+
+    if (!blob) throw new Error('لم يتم الحصول على بيانات الفيديو.');
+
+    await idbPutOfflineItem({
+      key,
+      itemType: 'Video',
+      itemId: v.ID,
+      subjectId: v.SubjectID,
+      subjectName: subName,
+      category: v.Category || 'فيديوهات',
+      title: v.Title,
+      mimeType: blob.type || 'video/mp4',
+      sizeBytes: blob.size,
+      savedAt: Date.now(),
+      storageMode: 'idb',
+      blob
+    });
+
+    hideLoader();
+    await refreshOfflineIndex();
+    showToast(`تم حفظ الفيديو "${v.Title}" للتشغيل أوفلاين (${formatBytesSize(blob.size)})!`, 'success');
+  } catch (err) {
+    hideLoader();
+    showToast('تعذر حفظ الفيديو من المتصفح (تأكد أنه رابط MP4 مباشر يدعم التحميل): ' + err.message, 'error');
+  }
+}
+
+/* --- تشغيل مباشر لفيديو MP4 أونلاين --- */
+function openDirectVideoStream(title, url) {
+  const driveId = extractDriveIdClient(url);
+  document.getElementById('mediaModalTitle').textContent = title;
+  const extLink = document.getElementById('mediaExternalLink');
+  extLink.href = url;
+  extLink.classList.remove('hidden');
+
+  if (driveId) {
+    document.getElementById('mediaModalBody').innerHTML =
+      `<iframe src="https://drive.google.com/file/d/${driveId}/preview" allow="autoplay; fullscreen"></iframe>`;
+  } else {
+    document.getElementById('mediaModalBody').innerHTML = `
+      <div class="offline-video-wrap">
+        <video controls autoplay playsinline webkit-playsinline src="${escapeHtml(url)}"></video>
+      </div>`;
+  }
+  document.getElementById('mediaModal').classList.remove('hidden');
+}
+
+/* --- فتح / تشغيل أي ملف PDF أو فيديو محفوظ أوفلاين (يعمل بدون إنترنت 100%) --- */
+async function openOfflineMediaItem(itemType, itemId) {
+  const key = `${itemType}:${itemId}`;
+  const meta = APP_STATE.offlineIndex[key];
+
+  // إذا كان محفوظاً في الذاكرة الأصلية لتطبيق الأندرويد
+  if (meta && meta.storageMode === 'android' && window.AndroidApp && typeof window.AndroidApp.openOfflineMedia === 'function') {
+    window.AndroidApp.openOfflineMedia(key);
+    return;
+  }
+
+  try {
+    const rec = await idbGetOfflineItem(key);
+    if (!rec || !rec.blob) {
+      showToast('لم يتم العثور على الملف المحفوظ على هذا الجهاز.', 'error');
+      await refreshOfflineIndex();
+      return;
+    }
+
+    if (APP_STATE.activeMediaObjectUrl) {
+      try { URL.revokeObjectURL(APP_STATE.activeMediaObjectUrl); } catch (e) {}
+      APP_STATE.activeMediaObjectUrl = null;
+    }
+
+    document.getElementById('mediaModalTitle').textContent = `${rec.title} (أوفلاين)`;
+    const extLink = document.getElementById('mediaExternalLink');
+    extLink.classList.add('hidden');
+
+    if (rec.itemType === 'Video' || (rec.mimeType && rec.mimeType.startsWith('video/'))) {
+      const objUrl = URL.createObjectURL(rec.blob);
+      APP_STATE.activeMediaObjectUrl = objUrl;
+      document.getElementById('mediaModalBody').innerHTML = `
+        <div class="offline-video-wrap">
+          <video controls autoplay playsinline webkit-playsinline preload="metadata" src="${objUrl}"></video>
+        </div>`;
+      document.getElementById('mediaModal').classList.remove('hidden');
+      return;
+    }
+
+    // عرض ملف PDF أوفلاين باستخدام PDF.js Canvas (يعمل 100% على آيفون وأندرويد ومتصفح)
+    await openOfflinePdfCanvasModal(rec.blob, rec.title);
+  } catch (err) {
+    showToast('تعذر فتح الملف أوفلاين: ' + err.message, 'error');
+  }
+}
+
+async function openOfflinePdfCanvasModal(pdfBlob, title) {
+  const body = document.getElementById('mediaModalBody');
+  const objUrl = URL.createObjectURL(pdfBlob);
+  APP_STATE.activeMediaObjectUrl = objUrl;
+
+  if (typeof pdfjsLib === 'undefined') {
+    // Fallback إذا لم تُحمّل مكتبة PDF.js بعد
+    body.innerHTML = `<iframe src="${objUrl}"></iframe>`;
+    document.getElementById('mediaModal').classList.remove('hidden');
+    return;
+  }
+
+  APP_STATE.offlinePdfScale = window.innerWidth < 768 ? 1.15 : 1.45;
+  body.innerHTML = `
+    <div class="offline-pdf-viewer">
+      <div class="offline-pdf-toolbar">
+        <div class="offline-pdf-toolbar-group">
+          <span id="offlinePdfPageInfo">جاري فتح الملف...</span>
+        </div>
+        <div class="offline-pdf-toolbar-group">
+          <button type="button" class="pdf-tool-btn" onclick="zoomOfflinePdf(-0.2)" title="تصغير"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+          <button type="button" class="pdf-tool-btn" onclick="zoomOfflinePdf(0.2)" title="تكبير"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+        </div>
+      </div>
+      <div class="offline-pdf-pages" id="offlinePdfPagesContainer">
+        <div class="spinner-ring" style="margin-top:40px;"></div>
+      </div>
+    </div>`;
+  document.getElementById('mediaModal').classList.remove('hidden');
+
+  try {
+    const arrBuf = await pdfBlob.arrayBuffer();
+    const pdfDoc = await pdfjsLib.getDocument({ data: arrBuf }).promise;
+    APP_STATE.offlinePdfDoc = pdfDoc;
+    await renderAllOfflinePdfPages();
+  } catch (err) {
+    body.innerHTML = `<iframe src="${objUrl}"></iframe>`;
+  }
+}
+
+async function renderAllOfflinePdfPages() {
+  const pdfDoc = APP_STATE.offlinePdfDoc;
+  const container = document.getElementById('offlinePdfPagesContainer');
+  const infoEl = document.getElementById('offlinePdfPageInfo');
+  if (!pdfDoc || !container) return;
+
+  const numPages = pdfDoc.numPages;
+  if (infoEl) infoEl.textContent = `عدد الصفحات: ${numPages} • وضع أوفلاين`;
+  container.innerHTML = '';
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  for (let p = 1; p <= numPages; p++) {
+    if (APP_STATE.offlinePdfDoc !== pdfDoc) return; // أُغلق العارض
+    const page = await pdfDoc.getPage(p);
+    const viewport = page.getViewport({ scale: APP_STATE.offlinePdfScale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.floor(viewport.width * dpr);
+    canvas.height = Math.floor(viewport.height * dpr);
+    canvas.style.width = Math.floor(viewport.width) + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    container.appendChild(canvas);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+  }
+}
+
+function zoomOfflinePdf(delta) {
+  if (!APP_STATE.offlinePdfDoc) return;
+  APP_STATE.offlinePdfScale = Math.max(0.7, Math.min(2.6, APP_STATE.offlinePdfScale + delta));
+  renderAllOfflinePdfPages();
+}
+
+/* --- حذف ملف محفوظ أوفلاين --- */
+async function removeOfflineMediaItem(itemType, itemId) {
+  const key = `${itemType}:${itemId}`;
+  if (!confirm('هل تريد حذف النسخة المحفوظة أوفلاين من هذا الجهاز؟')) return;
+  const meta = APP_STATE.offlineIndex[key];
+  if (meta && meta.storageMode === 'android' && window.AndroidApp && typeof window.AndroidApp.deleteOfflineMedia === 'function') {
+    window.AndroidApp.deleteOfflineMedia(key);
+  }
+  try { await idbDeleteOfflineItem(key); } catch (e) {}
+  await refreshOfflineIndex();
+  showToast('تم حذف النسخة المحفوظة أوفلاين وتوفير المساحة.', 'info');
+}
+
+/* --- نافذة مكتبتي أوفلاين + استيراد ملف/فيديو من الجهاز --- */
+function openOfflineLibraryModal() {
+  refreshOfflineIndex().then(() => {
+    renderOfflineLibraryList();
+    document.getElementById('offlineLibraryModal').classList.remove('hidden');
+  });
+}
+
+function closeOfflineLibraryModal() {
+  document.getElementById('offlineLibraryModal').classList.add('hidden');
+}
+
+function setOfflineFilter(f) {
+  APP_STATE.offlineFilter = f;
+  document.querySelectorAll('[data-offfilter]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.offfilter === f);
+  });
+  renderOfflineLibraryList();
+}
+
+function renderOfflineLibraryList() {
+  const box = document.getElementById('offlineLibraryList');
+  const usageEl = document.getElementById('offlineStorageUsageLabel');
+  if (!box) return;
+
+  const all = Object.values(APP_STATE.offlineIndex || {}).sort((a, b) => Number(b.savedAt || 0) - Number(a.savedAt || 0));
+  const totalBytes = all.reduce((s, x) => s + Number(x.sizeBytes || 0), 0);
+  if (usageEl) usageEl.textContent = `المحفوظات: ${all.length} • المساحة: ${formatBytesSize(totalBytes)}`;
+
+  const filter = APP_STATE.offlineFilter || 'all';
+  const list = all.filter(x => filter === 'all' || x.itemType === filter);
+
+  if (!list.length) {
+    box.innerHTML = `
+      <div class="empty-state">
+        <i class="fa-solid fa-cloud-arrow-down"></i>
+        <p>لا توجد ملفات أو فيديوهات محفوظة أوفلاين بعد.<br>اضغط <strong>«حفظ أوفلاين»</strong> بجانب أي ملف PDF أو فيديو داخل المواد، أو استورد ملفاً من جهازك.</p>
+      </div>`;
+    return;
+  }
+
+  box.innerHTML = list.map(item => {
+    const isVid = item.itemType === 'Video';
+    return `
+      <div class="offline-lib-item">
+        <div class="offline-lib-info">
+          <div class="offline-lib-icon ${isVid ? 'is-vid' : 'is-pdf'}">
+            <i class="fa-solid ${isVid ? 'fa-circle-play' : 'fa-file-pdf'}"></i>
+          </div>
+          <div class="offline-lib-meta">
+            <strong>${escapeHtml(item.title)}</strong>
+            <small>${escapeHtml(item.subjectName || 'محفوظ محلياً')} • ${escapeHtml(item.category || (isVid ? 'فيديو' : 'PDF'))} • ${formatBytesSize(item.sizeBytes)}</small>
+          </div>
+        </div>
+        <div class="offline-lib-actions">
+          <button type="button" class="btn btn-success btn-xs" onclick="closeOfflineLibraryModal(); openOfflineMediaItem('${escapeJsArg(item.itemType)}', '${escapeJsArg(item.itemId)}');">
+            <i class="fa-solid ${isVid ? 'fa-play' : 'fa-book-open'}"></i> ${isVid ? 'تشغيل' : 'فتح'}
+          </button>
+          <button type="button" class="btn btn-danger btn-xs" onclick="removeOfflineMediaItem('${escapeJsArg(item.itemType)}', '${escapeJsArg(item.itemId)}')">
+            <i class="fa-regular fa-trash-can"></i>
+          </button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function handleImportLocalOfflineFile(e) {
+  const file = e && e.target && e.target.files ? e.target.files[0] : null;
+  if (e && e.target) e.target.value = '';
+  if (!file) return;
+
+  const isVid = file.type && file.type.startsWith('video/');
+  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  if (!isVid && !isPdf) {
+    return showToast('يرجى اختيار ملف PDF أو فيديو (MP4 / WebM / MOV).', 'error');
+  }
+
+  const itemType = isVid ? 'Video' : 'File';
+  const itemId = 'local_' + Date.now();
+  const key = `${itemType}:${itemId}`;
+
+  showLoader('جاري حفظ الملف في مكتبتك أوفلاين...');
+  try {
+    await idbPutOfflineItem({
+      key,
+      itemType,
+      itemId,
+      subjectId: '',
+      subjectName: 'ملف مستورد من جهازك',
+      category: isVid ? 'فيديو محلي' : 'PDF محلي',
+      title: file.name.replace(/\.[^/.]+$/, ''),
+      mimeType: file.type || (isVid ? 'video/mp4' : 'application/pdf'),
+      sizeBytes: file.size,
+      savedAt: Date.now(),
+      storageMode: 'idb',
+      blob: file
+    });
+    hideLoader();
+    await refreshOfflineIndex();
+    showToast(`تمت إضافة "${file.name}" إلى مكتبتك أوفلاين بنجاح!`, 'success');
+  } catch (err) {
+    hideLoader();
+    showToast('تعذر حفظ الملف على الجهاز: ' + err.message, 'error');
+  }
+}
+
+async function clearAllOfflineMedia() {
+  if (!confirm('هل تريد حذف جميع الملفات والفيديوهات المحفوظة أوفلاين من هذا الجهاز؟')) return;
+  if (window.AndroidApp && typeof window.AndroidApp.clearAllOfflineMedia === 'function') {
+    window.AndroidApp.clearAllOfflineMedia();
+  }
+  try { await idbClearAllOfflineItems(); } catch (e) {}
+  await refreshOfflineIndex();
+  showToast('تم تفريغ الذاكرة المحفوظة أوفلاين بنجاح.', 'info');
 }

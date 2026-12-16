@@ -1662,3 +1662,105 @@ button, input, select, textarea { font-family: inherit; }
   .chat-voice-player { min-width: 215px; }
   .chat-media-image-wrap { max-width: 245px; }
 }
+
+
+/* ============================================================================
+ * نظام العمل أوفلاين (PDF + فيديوهات + مكتبتي أوفلاين + صلاحية التنبيهات — v6.2)
+ * ============================================================================ */
+.offline-badge { background: var(--success) !important; }
+
+.offline-status-banner {
+  background: var(--warning-soft);
+  border: 1px solid rgba(168, 108, 27, 0.3);
+  border-right: 4px solid var(--warning);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.offline-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 220px;
+}
+.offline-banner-left i { font-size: 1.15rem; color: var(--warning); flex-shrink: 0; }
+.offline-banner-left strong { display: block; font-size: 0.88rem; font-weight: 800; color: var(--text-main); }
+.offline-banner-left span { display: block; font-size: 0.77rem; color: var(--text-secondary); }
+
+.offline-saved-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--success-soft); color: var(--success);
+  border: 1px solid rgba(44, 122, 103, 0.25);
+  padding: 2px 8px; border-radius: 99px; font-size: 0.7rem; font-weight: 800;
+  white-space: nowrap;
+}
+.offline-yt-hint {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--bg-card); color: var(--text-muted);
+  border: 1px solid var(--border-color);
+  padding: 2px 8px; border-radius: 99px; font-size: 0.69rem; font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Offline Library Item Cards */
+.offline-lib-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-color);
+  background: var(--bg-subtle); margin-bottom: 10px;
+}
+.offline-lib-info { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 210px; }
+.offline-lib-icon {
+  width: 40px; height: 40px; border-radius: 10px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; font-size: 1.05rem;
+}
+.offline-lib-icon.is-pdf { background: var(--danger-soft); color: var(--danger); }
+.offline-lib-icon.is-vid { background: var(--primary-soft); color: var(--primary); }
+.offline-lib-meta strong { display: block; font-size: 0.88rem; font-weight: 800; color: var(--text-main); }
+.offline-lib-meta small { display: block; font-size: 0.74rem; color: var(--text-muted); font-weight: 600; }
+.offline-lib-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* Built-in Offline PDF.js Canvas Viewer inside Media Modal */
+.offline-pdf-viewer {
+  display: flex; flex-direction: column; height: 70vh; background: #1e293b; color: #f8fafc;
+}
+.offline-pdf-toolbar {
+  padding: 8px 14px; background: #0f172a; border-bottom: 1px solid #334155;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  font-size: 0.8rem; font-weight: 700;
+}
+.offline-pdf-toolbar-group { display: flex; align-items: center; gap: 6px; }
+.pdf-tool-btn {
+  border: 1px solid #475569; background: #1e293b; color: #f8fafc;
+  padding: 4px 10px; border-radius: 7px; font-size: 0.78rem; font-weight: 700; cursor: pointer;
+}
+.pdf-tool-btn:hover { background: #334155; }
+.offline-pdf-pages {
+  flex: 1; overflow: auto; padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  -webkit-overflow-scrolling: touch;
+}
+.offline-pdf-pages canvas {
+  max-width: 100%; height: auto !important; border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); background: #ffffff;
+}
+
+/* Built-in Offline HTML5 Video Player */
+.offline-video-wrap {
+  background: #000; width: 100%; min-height: 52vh;
+  display: flex; align-items: center; justify-content: center;
+}
+.offline-video-wrap video {
+  width: 100%; max-height: 70vh; display: block; outline: none; background: #000;
+}
+
+/* Notification Expiry Chip */
+.notif-expiry-tag {
+  display: inline-flex; align-items: center; gap: 4px; margin-top: 4px;
+  font-size: 0.7rem; font-weight: 700; color: var(--warning);
+  background: var(--warning-soft); padding: 1px 8px; border-radius: 99px;
+}
