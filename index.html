@@ -23,6 +23,9 @@
     <div class="loader-box">
       <div class="spinner-ring"></div>
       <p id="loaderText">جاري التحميل...</p>
+      <button type="button" id="loaderCancelBtn" class="btn btn-outline btn-xs hidden" style="margin-top:10px;" onclick="cancelActiveDownload()">
+        <i class="fa-solid fa-xmark"></i> إلغاء التحميل
+      </button>
     </div>
   </div>
 
@@ -730,6 +733,9 @@
             <button class="inner-tab super-admin-only" data-admintab="chatsettings" onclick="switchAdminTab('chatsettings')">
               <i class="fa-solid fa-comments"></i> إعدادات الدردشة
             </button>
+            <button class="inner-tab super-admin-only" data-admintab="offlinesettings" onclick="switchAdminTab('offlinesettings')">
+              <i class="fa-solid fa-cloud-arrow-down"></i> إعدادات أوفلاين (Drive)
+            </button>
           </div>
 
           <!-- إدارة المواد -->
@@ -1256,6 +1262,46 @@
     }
   }
 }</pre>
+            </div>
+          </div>
+
+          <!-- إعدادات التحميل أوفلاين للأحجام الكبيرة عبر Google Drive API (Super Admin فقط) -->
+          <div id="admintab-offlinesettings" class="admintab-panel hidden">
+            <div class="admin-card">
+              <div class="admin-sub-header">
+                <h4><i class="fa-solid fa-cloud-arrow-down" style="color:var(--success)"></i> تفعيل حفظ الفيديوهات والملفات الكبيرة أوفلاين (Google Drive API)</h4>
+                <span class="code-pill amber" id="adminDriveKeyStatusBadge">غير مضبوط (الحد 35 MB)</span>
+              </div>
+              <div class="update-help-box">
+                <i class="fa-solid fa-circle-info"></i>
+                <div>
+                  <strong>مجاني 100% (مليون تحميل يومياً بدون بطاقة بنكية وبدون استهلاك لباقة Vercel):</strong><br>
+                  1) افتح <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener" style="color:var(--primary);font-weight:800;">Google Cloud Console</a> واضغط <strong>Enable</strong> لتفعيل <strong>Google Drive API</strong>.<br>
+                  2) من القائمة اليسرى اختر <strong>APIs &amp; Services ← Credentials ← Create Credentials ← API key</strong> وانسخ المفتاح.<br>
+                  3) لحماية المفتاح: اضغط عليه واختر <strong>Websites</strong> وأضف <code>https://energy-2027.vercel.app/*</code>، ومن <strong>API restrictions</strong> اختر <strong>Google Drive API</strong> فقط ثم <strong>Save</strong>.<br>
+                  4) تأكد أن ملفات الفيديو على Google Drive مضبوطة على <strong>أي شخص لديه الرابط (عارض)</strong>.
+                </div>
+              </div>
+
+              <form id="adminDriveKeyForm" onsubmit="handleSaveDriveApiKey(event)" class="grid-form">
+                <div class="form-group full-width">
+                  <label for="driveApiKeyInput">مفتاح Google Drive API Key</label>
+                  <input type="text" id="driveApiKeyInput" dir="ltr" placeholder="AIzaSy...">
+                  <small class="help-text">بمجرد حفظ المفتاح هنا، يعمل زر <strong>«حفظ أوفلاين»</strong> للفيديوهات الكبيرة (150MB – 500MB+) على المتصفح والآيفون والأندرويد مباشرة من جوجل.</small>
+                </div>
+                <div class="form-group full-width">
+                  <label for="driveTestFileInput">رابط ملف أو فيديو على Google Drive للاختبار (اختياري)</label>
+                  <input type="text" id="driveTestFileInput" dir="ltr" placeholder="اتركه فارغاً للاختبار التلقائي على أول ملف Drive مسجّل بالمنصة">
+                </div>
+                <div class="form-actions full-width">
+                  <button type="submit" class="btn btn-primary">
+                    <i class="fa-solid fa-floppy-disk"></i> حفظ وتفعيل التحميل الكبير
+                  </button>
+                  <button type="button" class="btn btn-outline" onclick="testDriveApiKeyConnection()">
+                    <i class="fa-solid fa-plug-circle-check"></i> اختبار المفتاح الآن
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         </section>

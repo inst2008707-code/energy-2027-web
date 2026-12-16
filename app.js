@@ -1,5 +1,5 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbweDiY7uinVooKWMujU-5MoOqJy8ZK06cxNHZ28LGw0mZd-AQDmVKY084gPZBWPSliU/exec';
-const CACHE_STORAGE_KEY = 'epse_app_cache_v6_2';
+const CACHE_STORAGE_KEY = 'epse_app_cache_v6_3';
 const SOUND_PREF_KEY = 'epse_sound_enabled_v6';
 const CHAT_SEEN_KEY = 'epse_chat_seen_v6';
 const MANUAL_FIREBASE_CONFIG = null; // اختياري: يمكنك ضبط إعدادات Firebase مباشرة من لوحة الأدمن
@@ -36,6 +36,8 @@ const APP_STATE = {
   notifications: [],
   appUpdate: null,
   firebaseConfig: null,
+  driveApiKey: '',
+  activeDownloadAbort: null,
   enrolledCounts: {},
   knownNotifMaxTs: 0,
   updatePromptShownCode: null,
@@ -304,13 +306,27 @@ async function handleChangePassword(e) {
 /* ============================================================================
  * أدوات مساعدة + التحميل الذكي + منبه وتذكير الموبايل
  * ============================================================================ */
-function showLoader(text) {
+function showLoader(text, cancellable = false) {
   document.getElementById('loaderText').textContent = text || 'جاري التحميل...';
+  const cancelBtn = document.getElementById('loaderCancelBtn');
+  if (cancelBtn) cancelBtn.classList.toggle('hidden', !cancellable);
   document.getElementById('globalLoader').classList.remove('hidden');
 }
 
 function hideLoader() {
   document.getElementById('globalLoader').classList.add('hidden');
+  const cancelBtn = document.getElementById('loaderCancelBtn');
+  if (cancelBtn) cancelBtn.classList.add('hidden');
+  APP_STATE.activeDownloadAbort = null;
+}
+
+function cancelActiveDownload() {
+  if (APP_STATE.activeDownloadAbort) {
+    try { APP_STATE.activeDownloadAbort.abort(); } catch (e) {}
+    APP_STATE.activeDownloadAbort = null;
+  }
+  hideLoader();
+  showToast('تم إلغاء التحميل.', 'info');
 }
 
 function showToast(message, type = 'info') {
@@ -986,6 +1002,7 @@ function applyAppDataToState(res, allowOnboardingPrompt = true) {
   APP_STATE.notifications = nextNotifs;
   APP_STATE.appUpdate = res.appUpdate || null;
   APP_STATE.firebaseConfig = res.firebaseConfig || null;
+  APP_STATE.driveApiKey = String(res.driveApiKey || '').trim();
   APP_STATE.enrolledCounts = res.enrolledCounts || {};
   APP_STATE.users = res.users || [];
   APP_STATE.progressSet = new Set((res.progress || []).map(p => p.ItemType + ':' + p.ItemID));
@@ -2313,7 +2330,7 @@ function closeMediaModal() {
  * لوحة تحكم الأدمن
  * ============================================================================ */
 function switchAdminTab(tabName) {
-  if (!isUserSuperAdmin() && ['subjects', 'software', 'users', 'appupdate', 'chatsettings'].includes(tabName)) return;
+  if (!isUserSuperAdmin() && ['subjects', 'software', 'users', 'appupdate', 'chatsettings', 'offlinesettings'].includes(tabName)) return;
   document.querySelectorAll('.admin-tabs .inner-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.admintab === tabName));
   document.querySelectorAll('.admintab-panel').forEach(p => p.classList.add('hidden'));
   document.getElementById('admintab-' + tabName).classList.remove('hidden');
@@ -2428,6 +2445,7 @@ function renderAdminTables() {
   if (isSuper) {
     renderAdminAppUpdateSection();
     renderAdminFirebaseSection();
+    renderAdminDriveApiSection();
     document.getElementById('adminSoftwareTbody').innerHTML = APP_STATE.software.map(sw => `
       <tr>
         <td><strong>${escapeHtml(sw.Name)}</strong></td>
@@ -5521,13 +5539,31 @@ function extractDriveIdClient(url) {
   return '';
 }
 
-async function fetchBlobWithProgress(url, onProgress) {
-  const resp = await fetch(url, { mode: 'cors' });
-  if (!resp.ok) throw new Error('فشل التحميل (HTTP ' + resp.status + ')');
-  const total = Number(resp.headers.get('content-length') || 0);
-  const contentType = resp.headers.get('content-type') || 'application/octet-stream';
+function buildDriveMediaApiUrl(driveId, apiKey) {
+  return `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveId)}?alt=media&key=${encodeURIComponent(apiKey)}`;
+}
 
-  if (resp.body && typeof resp.body.getReader === 'function' && total > 0) {
+function buildDriveDirectFallbackUrl(driveId) {
+  return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveId)}&export=download&confirm=t`;
+}
+
+async function fetchBlobWithProgress(url, onProgress, options = {}) {
+  const fetchOpts = { mode: 'cors' };
+  if (options.signal) fetchOpts.signal = options.signal;
+  const resp = await fetch(url, fetchOpts);
+  if (!resp.ok) {
+    let errDetail = 'HTTP ' + resp.status;
+    try {
+      const txt = await resp.text();
+      const parsed = JSON.parse(txt);
+      if (parsed && parsed.error && parsed.error.message) errDetail = parsed.error.message;
+    } catch (e) {}
+    throw new Error('فشل التحميل (' + errDetail + ')');
+  }
+  const total = Number(resp.headers.get('content-length') || options.knownTotalBytes || 0);
+  const contentType = resp.headers.get('content-type') || options.fallbackMime || 'application/octet-stream';
+
+  if (resp.body && typeof resp.body.getReader === 'function') {
     const reader = resp.body.getReader();
     const chunks = [];
     let received = 0;
@@ -5536,14 +5572,66 @@ async function fetchBlobWithProgress(url, onProgress) {
       if (done) break;
       chunks.push(value);
       received += value.length;
-      if (onProgress) onProgress(Math.min(100, Math.round((received / total) * 100)), received, total);
+      if (onProgress) {
+        const pct = total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0;
+        onProgress(pct, received, total);
+      }
     }
     return new Blob(chunks, { type: contentType });
   }
   return await resp.blob();
 }
 
-/* --- حفظ ملف PDF أوفلاين (ويب + آيفون + أندرويد) --- */
+async function fetchDriveFileViaApiKey(driveId, fallbackMime, title, signal) {
+  const apiKey = String(APP_STATE.driveApiKey || '').trim();
+  if (!apiKey) throw new Error('مفتاح Google Drive API غير مضبوط.');
+
+  // 1. جلب بيانات الملف (الحجم والنوع) للتأكد من صلاحية المشاركة وحساب النسبة المئوية بدقة
+  let knownSize = 0;
+  let mimeType = fallbackMime || 'application/octet-stream';
+  const metaUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveId)}?fields=id,name,size,mimeType&key=${encodeURIComponent(apiKey)}`;
+  const metaResp = await fetch(metaUrl, { mode: 'cors', signal });
+  if (!metaResp.ok) {
+    let msg = 'HTTP ' + metaResp.status;
+    try {
+      const j = await metaResp.json();
+      if (j && j.error && j.error.message) msg = j.error.message;
+    } catch (e) {}
+    if (metaResp.status === 404) {
+      throw new Error('الملف غير متاح للعامة على Google Drive — تأكد من ضبط المشاركة إلى "أي شخص لديه الرابط (عارض)".');
+    }
+    if (metaResp.status === 403 || metaResp.status === 400) {
+      throw new Error('تحقق من تفعيل Google Drive API وصحة المفتاح وقيود الدومين: ' + msg);
+    }
+    throw new Error('تعذر قراءة بيانات الملف من Drive: ' + msg);
+  }
+  const meta = await metaResp.json();
+  if (meta && meta.size) knownSize = Number(meta.size);
+  if (meta && meta.mimeType) mimeType = meta.mimeType;
+
+  // 2. تحميل مباشر من سيرفرات جوجل لجهاز المستخدم مع عرض النسبة المئوية الحية
+  const mediaUrl = buildDriveMediaApiUrl(driveId, apiKey);
+  const blob = await fetchBlobWithProgress(
+    mediaUrl,
+    (pct, rec, tot) => {
+      const lbl = document.getElementById('loaderText');
+      if (!lbl) return;
+      if (tot > 0) {
+        lbl.textContent = `جاري تحميل "${title}" أوفلاين: ${pct}% (${formatBytesSize(rec)} / ${formatBytesSize(tot)})`;
+      } else {
+        lbl.textContent = `جاري تحميل "${title}" أوفلاين: ${formatBytesSize(rec)}...`;
+      }
+    },
+    { signal, knownTotalBytes: knownSize, fallbackMime: mimeType }
+  );
+
+  if (blob.type && blob.type.includes('text/html') && blob.size < 200000) {
+    throw new Error('استجاب Google Drive بصفحة خطأ بدلاً من الملف. تأكد من صلاحية المشاركة العامة للملف.');
+  }
+  return blob;
+}
+
+/* --- حفظ ملف PDF أوفلاين (ويب + آيفون + أندرويد — يدعم كل الأحجام مع Drive API Key) --- */
 async function savePdfForOffline(fileId) {
   if (!navigator.onLine) return showToast('اتصل بالإنترنت أولاً لحفظ الملف أوفلاين.', 'error');
   const f = APP_STATE.files.find(x => x.ID === fileId);
@@ -5552,28 +5640,53 @@ async function savePdfForOffline(fileId) {
   const key = `File:${f.ID}`;
   const subName = getSubjectName(f.SubjectID);
   const driveId = f.DriveFileID || extractDriveIdClient(f.DriveUrl);
+  const apiKey = String(APP_STATE.driveApiKey || '').trim();
 
-  showLoader(`جاري حفظ "${f.Title}" للتشغيل أوفلاين...`);
+  const controller = new AbortController();
+  APP_STATE.activeDownloadAbort = controller;
+  showLoader(`جاري حفظ "${f.Title}" للتشغيل أوفلاين...`, true);
+
   try {
     let blob = null;
     if (driveId) {
-      const res = await callApi('getFileContent', { fileId: f.ID });
-      if (!res.success) {
-        hideLoader();
-        if (res.tooLarge && window.AndroidApp && typeof window.AndroidApp.downloadOfflineMedia === 'function') {
-          window.AndroidApp.downloadOfflineMedia(key, 'File', f.ID, f.SubjectID, subName, f.Category, f.Title, res.directUrl, 'application/pdf');
-          showToast('الملف كبير — بدأ الحفظ المباشر أوفلاين في ذاكرة الهاتف...', 'info');
-          return;
+      if (apiKey) {
+        try {
+          blob = await fetchDriveFileViaApiKey(driveId, 'application/pdf', f.Title, controller.signal);
+        } catch (driveApiErr) {
+          if (controller.signal.aborted) return;
+          // محاولة احتياطية عبر Apps Script للملفات الأقل من 35MB
+          const res = await callApi('getFileContent', { fileId: f.ID });
+          if (res.success) {
+            blob = base64ToBlob(res.base64Data, res.mimeType || 'application/pdf');
+          } else {
+            throw driveApiErr;
+          }
         }
-        return showToast(res.message || 'تعذر تحميل الملف.', 'error');
+      } else {
+        const res = await callApi('getFileContent', { fileId: f.ID });
+        if (!res.success) {
+          hideLoader();
+          if (res.tooLarge && window.AndroidApp && typeof window.AndroidApp.downloadOfflineMedia === 'function') {
+            window.AndroidApp.downloadOfflineMedia(key, 'File', f.ID, f.SubjectID, subName, f.Category, f.Title, buildDriveDirectFallbackUrl(driveId), 'application/pdf');
+            showToast('الملف كبير — بدأ الحفظ المباشر أوفلاين في ذاكرة الهاتف...', 'info');
+            return;
+          }
+          return showToast(res.message || 'تعذر تحميل الملف. لتفعيل الأحجام الكبيرة أضف Google Drive API Key من لوحة الأدمن.', 'error');
+        }
+        blob = base64ToBlob(res.base64Data, res.mimeType || 'application/pdf');
       }
-      blob = base64ToBlob(res.base64Data, res.mimeType || 'application/pdf');
     } else if (f.DriveUrl) {
       try {
-        blob = await fetchBlobWithProgress(f.DriveUrl, pct => {
-          document.getElementById('loaderText').textContent = `جاري حفظ "${f.Title}" أوفلاين (${pct}%)...`;
-        });
+        blob = await fetchBlobWithProgress(
+          f.DriveUrl,
+          (pct, rec, tot) => {
+            const lbl = document.getElementById('loaderText');
+            if (lbl) lbl.textContent = tot > 0 ? `جاري حفظ "${f.Title}" أوفلاين (${pct}%)...` : `جاري حفظ "${f.Title}" أوفلاين (${formatBytesSize(rec)})...`;
+          },
+          { signal: controller.signal, fallbackMime: 'application/pdf' }
+        );
       } catch (corsErr) {
+        if (controller.signal.aborted) return;
         hideLoader();
         if (window.AndroidApp && typeof window.AndroidApp.downloadOfflineMedia === 'function') {
           window.AndroidApp.downloadOfflineMedia(key, 'File', f.ID, f.SubjectID, subName, f.Category, f.Title, f.DriveUrl, 'application/pdf');
@@ -5584,6 +5697,7 @@ async function savePdfForOffline(fileId) {
       }
     }
 
+    if (controller.signal.aborted) return;
     if (!blob) throw new Error('لم يتم الحصول على بيانات الملف.');
 
     await idbPutOfflineItem({
@@ -5605,12 +5719,13 @@ async function savePdfForOffline(fileId) {
     await refreshOfflineIndex();
     showToast(`تم حفظ "${f.Title}" أوفلاين بنجاح (${formatBytesSize(blob.size)})!`, 'success');
   } catch (err) {
+    if (controller.signal.aborted) return;
     hideLoader();
     showToast('تعذر حفظ الملف أوفلاين: ' + err.message, 'error');
   }
 }
 
-/* --- حفظ فيديو أوفلاين (MP4 مباشر أو Google Drive — ويب + آيفون + أندرويد) --- */
+/* --- حفظ فيديو أوفلاين (MP4 مباشر أو Google Drive بأي حجم — ويب + آيفون + أندرويد) --- */
 async function saveVideoForOffline(videoId) {
   if (!navigator.onLine) return showToast('اتصل بالإنترنت أولاً لحفظ الفيديو أوفلاين.', 'error');
   const v = APP_STATE.videos.find(x => x.ID === videoId);
@@ -5624,34 +5739,58 @@ async function saveVideoForOffline(videoId) {
   const key = `Video:${v.ID}`;
   const subName = getSubjectName(v.SubjectID);
   const driveId = extractDriveIdClient(srcUrl);
+  const apiKey = String(APP_STATE.driveApiKey || '').trim();
 
-  // على تطبيق الأندرويد: نستخدم المحمّل الأصلي مباشرة لدعم الفيديوهات الكبيرة (100MB+) بدون قيود ذاكرة المتصفح!
+  // على تطبيق الأندرويد (v2.3+): التحميل الأصلي في الخلفية بأي حجم
   if (window.AndroidApp && typeof window.AndroidApp.downloadOfflineMedia === 'function') {
-    const dlUrl = driveId ? `https://drive.google.com/uc?export=download&id=${driveId}` : srcUrl;
+    const dlUrl = driveId
+      ? (apiKey ? buildDriveMediaApiUrl(driveId, apiKey) : buildDriveDirectFallbackUrl(driveId))
+      : srcUrl;
     window.AndroidApp.downloadOfflineMedia(key, 'Video', v.ID, v.SubjectID, subName, v.Category || 'فيديو', v.Title, dlUrl, 'video/mp4');
     showToast(`بدأ تحميل "${v.Title}" للتشغيل أوفلاين في ذاكرة الهاتف...`, 'info');
     return;
   }
 
-  // على المتصفح والآيفون (Safari / PWA): نحفظ في IndexedDB
-  showLoader(`جاري تحميل "${v.Title}" للتشغيل أوفلاين...`);
+  // على المتصفح والآيفون (Safari / PWA): التحميل المباشر وحفظه في IndexedDB
+  const controller = new AbortController();
+  APP_STATE.activeDownloadAbort = controller;
+  showLoader(`جاري تجهيز تحميل "${v.Title}" أوفلاين...`, true);
+
   try {
     let blob = null;
     if (driveId) {
-      const res = await callApi('getFileContent', { videoId: v.ID, driveFileId: driveId });
-      if (!res.success) {
-        hideLoader();
-        return showToast(res.message || 'تعذر تحميل الفيديو من Google Drive.', 'error');
+      if (apiKey) {
+        blob = await fetchDriveFileViaApiKey(driveId, 'video/mp4', v.Title, controller.signal);
+      } else {
+        const res = await callApi('getFileContent', { videoId: v.ID, driveFileId: driveId });
+        if (!res.success) {
+          hideLoader();
+          const hint = res.tooLarge
+            ? `حجم الفيديو (${res.sizeMB} MB) أكبر من 35 MB. لتفعيله أوفلاين على المتصفح والآيفون أضف مفتاح Google Drive API المجاني من لوحة الأدمن ← إعدادات أوفلاين (Drive).`
+            : (res.message || 'تعذر تحميل الفيديو من Google Drive.');
+          return showToast(hint, 'error');
+        }
+        blob = base64ToBlob(res.base64Data, res.mimeType || 'video/mp4');
       }
-      blob = base64ToBlob(res.base64Data, res.mimeType || 'video/mp4');
     } else {
-      blob = await fetchBlobWithProgress(srcUrl, (pct, rec, tot) => {
-        document.getElementById('loaderText').textContent =
-          `جاري تحميل "${v.Title}" أوفلاين: ${pct}% (${formatBytesSize(rec)} / ${formatBytesSize(tot)})`;
-      });
+      blob = await fetchBlobWithProgress(
+        srcUrl,
+        (pct, rec, tot) => {
+          const lbl = document.getElementById('loaderText');
+          if (!lbl) return;
+          lbl.textContent = tot > 0
+            ? `جاري تحميل "${v.Title}" أوفلاين: ${pct}% (${formatBytesSize(rec)} / ${formatBytesSize(tot)})`
+            : `جاري تحميل "${v.Title}" أوفلاين: ${formatBytesSize(rec)}...`;
+        },
+        { signal: controller.signal, fallbackMime: 'video/mp4' }
+      );
     }
 
+    if (controller.signal.aborted) return;
     if (!blob) throw new Error('لم يتم الحصول على بيانات الفيديو.');
+
+    const lbl = document.getElementById('loaderText');
+    if (lbl) lbl.textContent = `جاري حفظ "${v.Title}" (${formatBytesSize(blob.size)}) على ذاكرة الجهاز...`;
 
     await idbPutOfflineItem({
       key,
@@ -5672,8 +5811,9 @@ async function saveVideoForOffline(videoId) {
     await refreshOfflineIndex();
     showToast(`تم حفظ الفيديو "${v.Title}" للتشغيل أوفلاين (${formatBytesSize(blob.size)})!`, 'success');
   } catch (err) {
+    if (controller.signal.aborted) return;
     hideLoader();
-    showToast('تعذر حفظ الفيديو من المتصفح (تأكد أنه رابط MP4 مباشر يدعم التحميل): ' + err.message, 'error');
+    showToast('تعذر حفظ الفيديو أوفلاين: ' + err.message, 'error');
   }
 }
 
@@ -5942,4 +6082,88 @@ async function clearAllOfflineMedia() {
   try { await idbClearAllOfflineItems(); } catch (e) {}
   await refreshOfflineIndex();
   showToast('تم تفريغ الذاكرة المحفوظة أوفلاين بنجاح.', 'info');
+}
+
+
+/* ============================================================================
+ * إعدادات Google Drive API Key في لوحة الأدمن (للأحجام الكبيرة أوفلاين — v6.3)
+ * ============================================================================ */
+function renderAdminDriveApiSection() {
+  const key = String(APP_STATE.driveApiKey || '').trim();
+  const badge = document.getElementById('adminDriveKeyStatusBadge');
+  if (badge) {
+    if (key) {
+      badge.textContent = 'مُفعّل — يدعم الأحجام الكبيرة (150MB+)';
+      badge.className = 'code-pill green';
+    } else {
+      badge.textContent = 'غير مضبوط (الحد 35 MB)';
+      badge.className = 'code-pill amber';
+    }
+  }
+  const inp = document.getElementById('driveApiKeyInput');
+  if (inp && !inp.value && key) {
+    inp.value = key;
+  }
+}
+
+async function handleSaveDriveApiKey(e) {
+  e.preventDefault();
+  const apiKey = (document.getElementById('driveApiKeyInput')?.value || '').trim();
+  showLoader('جاري حفظ إعدادات Google Drive API...');
+  try {
+    const res = await callApi('saveDriveApiKey', { apiKey });
+    hideLoader();
+    showToast(res.message, res.success ? 'success' : 'error');
+    if (res.success) {
+      APP_STATE.driveApiKey = res.driveApiKey || '';
+      renderAdminDriveApiSection();
+      loadAppData(false);
+    }
+  } catch (err) {
+    hideLoader();
+    showToast(err.message, 'error');
+  }
+}
+
+async function testDriveApiKeyConnection() {
+  const apiKey = (document.getElementById('driveApiKeyInput')?.value || '').trim();
+  if (!apiKey) {
+    return showToast('أدخل مفتاح Google Drive API Key أولاً.', 'error');
+  }
+
+  let testDriveId = extractDriveIdClient(document.getElementById('driveTestFileInput')?.value || '');
+  if (!testDriveId) {
+    const rawTest = (document.getElementById('driveTestFileInput')?.value || '').trim();
+    if (rawTest && /^[a-zA-Z0-9_-]{15,}$/.test(rawTest)) testDriveId = rawTest;
+  }
+  if (!testDriveId) {
+    const sampleFile = APP_STATE.files.find(f => f.DriveFileID || extractDriveIdClient(f.DriveUrl));
+    if (sampleFile) testDriveId = sampleFile.DriveFileID || extractDriveIdClient(sampleFile.DriveUrl);
+  }
+  if (!testDriveId) {
+    const sampleVid = APP_STATE.videos.find(v => extractDriveIdClient(v.OfflineUrl || v.VideoUrl));
+    if (sampleVid) testDriveId = extractDriveIdClient(sampleVid.OfflineUrl || sampleVid.VideoUrl);
+  }
+
+  if (!testDriveId) {
+    return showToast('الصق رابط أي ملف أو فيديو عام على Google Drive في خانة الاختبار للتجربة.', 'info');
+  }
+
+  showLoader('جاري اختبار مفتاح Google Drive API...');
+  try {
+    const metaUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(testDriveId)}?fields=id,name,size,mimeType&key=${encodeURIComponent(apiKey)}`;
+    const resp = await fetch(metaUrl, { mode: 'cors' });
+    const data = await resp.json();
+    hideLoader();
+    if (!resp.ok || data.error) {
+      const errMsg = (data && data.error && data.error.message) ? data.error.message : ('HTTP ' + resp.status);
+      return showToast('فشل الاختبار: ' + errMsg, 'error');
+    }
+    SoundEngine.playNotificationAlert();
+    const sizeText = data.size ? formatBytesSize(Number(data.size)) : 'حجم غير محدد';
+    showToast(`المفتاح يعمل بنجاح 100%! تم قراءة الملف "${data.name}" (${sizeText}). اضغط الآن "حفظ وتفعيل التحميل الكبير".`, 'success');
+  } catch (err) {
+    hideLoader();
+    showToast('فشل الاتصال بـ Google Drive API: ' + err.message, 'error');
+  }
 }
